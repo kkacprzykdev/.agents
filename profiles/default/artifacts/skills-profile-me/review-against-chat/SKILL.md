@@ -1,7 +1,6 @@
 ---
 name: review-against-chat
-disable-model-invocation: true
-description: Review a spec, issue, decision log, PR description, or doc written from this chat against the chat transcript and the sources it cites. User-invoked only.
+description: Review a spec, issue, decision log, PR description, or doc written from this chat against the chat transcript and the sources it cites. Use when asked to check that an artifact says what the user agreed, or when another skill or command asks for this review.
 ---
 
 # Review against chat
