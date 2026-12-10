@@ -45,9 +45,16 @@ One spec ships the whole change. Propose a follow-up issue only when the user as
 
 The user decides when the design is clear. Keep grilling until they request `to-spec` or `/to-spec`. That request starts this review automatically, before spec creation.
 
-Update `decisions.md` with the latest answers, then start a read-only review subagent. Give it the decision log, the full session transcript (including earlier rounds and corrections), and the original issue with its comments. The reviewer compares the log against the discussion, not just a summary or the log itself. If the full transcript cannot be retrieved, say what is missing and resolve that gap before continuing.
+Update `decisions.md` with the latest answers, then run `/review-against-chat` on it. The reviewer reads the full session transcript, including earlier rounds and corrections, not a summary of it. If the full transcript cannot be retrieved, say what is missing and resolve that gap before continuing.
 
-Ask it to report missing or misstated decisions, contradictions, rejected or superseded options presented as agreed, and proposals presented as user decisions. It also checks that the log preserves agreed details, options and their sources, planned doc changes, testing decisions, and checks after merge. Each finding cites the relevant discussion and log entry. Wait for it, as step 3 says.
+Add to the reviewer's brief:
+
+- The original issue with its comments, as a source.
+- Proposals by the agent presented as user decisions count as Invented.
+- The log preserves agreed details, options and their sources, planned doc changes, testing decisions, and checks after merge.
+- Each finding cites the discussion and the log entry.
+
+Wait for it, as step 3 says.
 
 - **A finding that only restores what the user agreed:** verify it against the discussion, fix the decision log, and list the fixes for the user.
 - **A finding that needs a new decision:** ask it in the next round, keeping the question numbering from step 3. Record the answer before continuing.
