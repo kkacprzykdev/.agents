@@ -1,7 +1,7 @@
 ---
 name: council-review-and-fix
 disable-model-invocation: true
-description: Review local changes in rounds with a 3-model council, auto-fixing verified must-fix findings, small non-blocking 3-of-3 findings, and sub-target feedback until all delegates reach the target score (default 8) or max rounds (default 3). User-invoked only.
+description: Review local changes in rounds with a 3-model council, auto-fixing every verified finding that is safe to fix and reporting the rest, until all delegates reach the target score (default 8) or max rounds (default 3). User-invoked only.
 ---
 
 # Council review and fix
@@ -14,10 +14,19 @@ Override any of these when the user states a different value in the prompt:
 
 - **Target score (`minScore`):** `8` (all 3 delegates must score `>= minScore`)
 - **Max rounds (`maxRounds`):** `3`
-- **Fix policy:**
-  - Auto-fix every verified **must-fix** finding (any size) raised by **2 or 3 delegates** (for 2-of-3 findings, at least one flagging delegate marked it `Must-fix` and verification confirms it meets the must-fix rubric).
-  - Auto-fix every verified **non-blocking** finding raised by **all 3 delegates** when the fix is small and low-risk (`XS`/`S`, directly scoped to the change). Defer larger (`M`/`L`), risky, or out-of-scope non-blocking 3-of-3 findings and report them for the user to decide.
-  - Whenever any delegate scores below `minScore`, also fix verified in-scope feedback holding that delegate below `minScore` so every delegate can reach the target score.
+- **Fix policy:** fix everything that is confirmed and safe to fix, and report only what needs a human decision. Route every verified finding through the flow in step 3 of the `council-review` skill (`../council-review/SKILL.md`, "Verify and filter findings"), then act on the exit it reaches:
+
+  | Flow exit | Action |
+  | --- | --- |
+  | `Fix in this PR` | Auto-fix. |
+  | `Fix or follow-up`, pre-existing, fix size `XS`/`S`, low-risk, in code the change already touches | Auto-fix. |
+  | `Fix or follow-up`, any other case | Report. |
+  | `Skip / follow-up` | Report. |
+  | `Verify manually` | Confirm first, then fix or report. |
+  | `Drop`, for a finding that holds in the code | Report as below the threshold. |
+
+  - **Confirm first:** try to settle the effect in the checkout with a test or a measurement. When that confirms it, route the finding through the flow again with `Yes, by the code`. Report it as `Verify manually` only when the effect needs a person to look at it.
+  - **Sub-target feedback:** whenever any delegate scores below `minScore`, also fix verified in-scope feedback holding that delegate below `minScore` so every delegate can reach the target score.
 
 ## 1. Check scope and checkout
 
@@ -35,27 +44,24 @@ Repeat for `round = 1..maxRounds`:
    - Classify each finding using the shared rubric:
      - **Must-fix:** correctness bug, behavior regression, security or data leak, crash/OOM/performance cliff, broken contract, or broken wiring/DI.
      - **Non-blocking:** minor edge case, style or clarity nit, or optional test coverage.
-   - Cite exact `file:line`, origin (`regression`, `new bug`, or `pre-existing`), concrete failure scenario, and rough fix size (`XS`, `S`, `M`, `L`) for every finding.
+   - Cite exact `file:line`, origin (`regression`, `new bug`, or `pre-existing`), whether it is in scope of the change's stated goal (`Yes`, `No`, or `—` when unclear or not applicable), concrete failure scenario, and rough fix size (`XS`, `S`, `M`, `L`) for every finding.
    - In round 2+, include the updated diff, a short list of what changed since the prior round, and an instruction to stay within the original change's scope.
 
-2. **Verify and select findings:** check every candidate finding directly against the code and drop any that do not hold.
-   - Select for auto-fix: every verified must-fix finding raised by 2 or 3 delegates (for 2-of-3 findings, at least one flagging delegate marked it `Must-fix` and verification confirms it meets the must-fix rubric), plus every verified small, low-risk in-scope non-blocking 3-of-3 finding (`XS`/`S`).
-   - Defer for reporting: verified non-blocking 3-of-3 findings whose fix is larger (`M`/`L`), risky, or out of scope.
-   - When any delegate scored `< minScore`, also select verified in-scope findings holding that delegate below `minScore` so all three delegates can reach `minScore`. Drop out-of-scope requests and scope creep.
-   - When all three delegates scored `>= minScore`, ignore 1-of-3 findings and 2-of-3 non-blocking nits.
+2. **Verify and select findings:** check every candidate finding directly against the code, then apply the fix policy to each one. This sorts the findings into three lists: auto-fix, report, and below the threshold. Drop out-of-scope requests and scope creep from sub-target feedback.
 
 3. **Check stopping conditions:**
    - **Done:** all 3 delegates scored `>= minScore` and no auto-fixable findings remain. Exit the loop.
-   - **`round == maxRounds` and not done** (either a delegate scored `< minScore` or auto-fixable findings remain): stop without editing further or starting another round. Report the round-by-round scores, list remaining and deferred findings in the format below, and give a clear recommendation on whether applying fixes and running another round is worthwhile or hitting diminishing returns so the user can decide.
+   - **`round == maxRounds` and not done** (either a delegate scored `< minScore` or auto-fixable findings remain): stop without editing further or starting another round. Report the round-by-round scores, list remaining and reported findings in the format below, and give a clear recommendation on whether applying fixes and running another round is worthwhile or hitting diminishing returns so the user can decide.
 
-4. **Apply fixes and verify:** fix the selected in-scope findings. Fight scope creep across rounds. Run relevant checks (tests, lint, typecheck) and confirm they pass before starting the next round.
+4. **Apply fixes and verify:** fix the findings on the auto-fix list. Fight scope creep across rounds. Run relevant checks (tests, lint, typecheck) and confirm they pass before starting the next round.
 
 ## 3. Report in chat
 
-1. Print the round-by-round score table using `<Model> (<Effort>)`. If stopped at `maxRounds` or if deferred findings remain, add a one-line `**Orchestrator call:**` summarizing whether continuing or fixing deferred items makes sense.
-2. Concisely summarize what was fixed in each round and which checks ran.
-3. For any **remaining unfixed or deferred findings**, list each using this layout (keep `Must-fix` / `Non-blocking` severity labels inside the per-model table only; leave them out of the overall summary, top metadata line, and recommendation reason):
-   - Top metadata line (not bullets): `**Recommendation:** <Fix in this PR | Fix or follow-up | Skip / follow-up + brief reason> · **Found by:** <N> of 3 models · **Origin:** <origin> · **Fix size:** <size>`
-   - Compact 3-row table listing all 3 delegates (`<Model> (<Effort>)`, using `—` when a delegate did not flag the issue):
-     `| Model | Found | Severity | Origin | Fix size | Notes |`
-   - Three bullets: `**Where:**`, `**Impact:**`, and `**Suggested fix:**`.
+1. Print the round-by-round score table using `<Model> (<Effort>)`. If stopped at `maxRounds` or if reported findings remain, add a one-line `**Orchestrator call:**` summarizing whether continuing or fixing reported items makes sense.
+2. For each round, list every fix that was applied, with its origin and `<N> of 3 models`, so the user can revert any single one. Name the checks that ran.
+3. For any **remaining unfixed or reported findings**, list each using this layout (keep `Must-fix` / `Non-blocking` severity labels inside the per-model table only; leave them out of the overall summary, top metadata line, and recommendation reason):
+   - Top metadata line (not bullets): `**Recommendation:** <Fix in this PR | Fix or follow-up | Skip / follow-up | Verify manually + brief reason> · **Found by:** <N> of 3 models · **Origin:** <origin> · **Fix size:** <size>`
+   - Compact 3-row table listing all 3 delegates (`<Model> (<Effort>)`, using `—` when a delegate did not flag the issue, or when `In scope` is unclear or not applicable):
+     `| Model | Found | Severity | Origin | In scope | Fix size | Notes |`
+   - Three bullets: `**Where:**`, `**Impact:**` (for `Verify manually`, include the check steps with the wrong result to look for), and `**Suggested fix:**`.
+4. **Below the threshold** (omit when empty): one line per finding with its `Found by` count and the reason the flow dropped it.
