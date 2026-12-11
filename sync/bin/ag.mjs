@@ -2423,7 +2423,9 @@ function removeLeftoverBranch(branch) {
     git(["branch", "-D", branch]);
   }
   if (remoteHasBranch(branch)) {
-    if (!gitVisible(["push", "origin", "--delete", branch], STORE_ROOT)) {
+    // The lease names the tip that holdsOnlyNewCommit inspected, so a newer push from another computer survives.
+    const tip = git(["rev-parse", `refs/remotes/origin/${branch}`]).out;
+    if (!gitVisible(["push", `--force-with-lease=${branch}:${tip}`, "origin", "--delete", branch], STORE_ROOT)) {
       throw new Error(`git push origin --delete ${branch} failed.`);
     }
     remoteBranches.delete(branch);
@@ -2432,11 +2434,15 @@ function removeLeftoverBranch(branch) {
 }
 
 // ag new for the Active profile finishes the steps an earlier run did not, each safe to repeat.
-async function finishNew(name) {
+async function finishNew(name, protect) {
   const checks = [editFolderCheck(EDIT_WORKTREE, STORE_ROOT), developerModeCheck()];
   const plan = syncPlan(name, { quiet: true });
   if (printPreCheck([...checks, ...blockerChecks(plan, agentsFileInForce(plan, name))], `profile ${name}`)) {
     throw new Error(`The Pre-check found problems, listed above. Fix each one, then run ag new ${name} again.`);
+  }
+  // An earlier run can stop after its commit and before it protects the branch. Protect it before the push.
+  if (protect) {
+    runProtect(name);
   }
   if (aheadOfOrigin(name, STORE_ROOT)) {
     pushBranch(name, STORE_ROOT);
@@ -2464,7 +2470,7 @@ async function runNew(args) {
   assertOrigin();
   assertCheckoutsReady();
   if (activeProfileOrNull() === name && currentBranch() === name) {
-    await finishNew(name);
+    await finishNew(name, protect);
     return;
   }
   const leftover = localBranchExists(name) || remoteHasBranch(name);
@@ -2610,7 +2616,6 @@ const storeOk = (label) => setupCheck(STORE_CHECK, "ok", label);
 const storeFail = (label, fix) => setupCheck(STORE_CHECK, "fail", label, fix);
 const storeSkip = (label) => setupCheck(STORE_CHECK, "skip", label);
 
-// Prints every check, with the fix under each failure, and returns the number of failures.
 function printPreCheck(checks, profileHeading) {
   const failures = checks.filter((check) => check.status === "fail").length;
   console.log(
@@ -2638,8 +2643,17 @@ function renameFix(path, to = `${path}.old`) {
   return `Rename it: mv ${display(path)} ${display(to)}`;
 }
 
+// A commit needs a name and an email, and the first one comes after the Pre-check, in ag new.
 function gitCheck() {
-  return storeOk(`git ${git(["--version"]).out.match(/\d+\.\d+/)?.[0] ?? ""}`.trim());
+  const label = `git ${git(["--version"]).out.match(/\d+\.\d+/)?.[0] ?? ""}`.trim();
+  const known = ["GIT_AUTHOR_IDENT", "GIT_COMMITTER_IDENT"].every((ident) => git(["var", ident], { allowFail: true }).ok);
+  if (known) {
+    return storeOk(label);
+  }
+  return storeFail(`${label} doesn't know your name and email`, [
+    'Tell git: git config --global user.name "Your Name"',
+    "Then: git config --global user.email you@example.com",
+  ]);
 }
 
 // sync/.nvmrc is the one place that holds the minimum Node.js version. CI reads it too.
@@ -2758,8 +2772,14 @@ function classifyRepository(url, upstream) {
       return { state: "unrelated" };
     }
     const profiles = heads.map((ref) => ref.slice(SETUP_REFS.length + 1)).filter((name) => name !== CORE_BRANCH);
-    const own = git(["log", "--format=%s", ...heads, "--not", upstream.ref], { cwd }).out.split("\n").filter(Boolean);
-    return { state: own.every((subject) => /^Create profile `[^`]+`$/.test(subject)) ? "interrupted" : "store", profiles };
+    // main holds no commit of its own, and each profile branch holds exactly ag new's first commit.
+    const ownSubjects = (ref) => git(["log", "--format=%s", ref, "--not", upstream.ref], { cwd }).out.split("\n").filter(Boolean);
+    const interrupted = heads.every((ref) => {
+      const name = ref.slice(SETUP_REFS.length + 1);
+      const own = ownSubjects(ref);
+      return name === CORE_BRANCH ? !own.length : own.length === 1 && own[0] === `Create profile \`${name}\``;
+    });
+    return { state: interrupted ? "interrupted" : "store", profiles };
   } finally {
     for (const ref of setupRefs()) {
       git(["update-ref", "-d", ref], { cwd, allowFail: true });
@@ -2881,9 +2901,9 @@ function storeFolderState(target, upstream) {
   if (!top.ok || !samePath(top.out, target)) {
     return "other";
   }
-  const at = (args) => git(args, { cwd: upstream.cwd, allowFail: true }).ok;
+  const upstreamHas = (args) => git(args, { cwd: upstream.cwd, allowFail: true }).ok;
   const roots = git(["rev-list", "--max-parents=0", "HEAD"], { cwd: target, allowFail: true }).out.split("\n").filter(Boolean);
-  if (!roots.some((root) => at(["cat-file", "-e", `${root}^{commit}`]))) {
+  if (!roots.some((root) => upstreamHas(["cat-file", "-e", `${root}^{commit}`]))) {
     return "other";
   }
   const branches = git(["for-each-ref", "--format=%(refname:short)", "refs/heads"], { cwd: target }).out.split("\n").filter(Boolean);
@@ -2891,7 +2911,7 @@ function storeFolderState(target, upstream) {
     return "done";
   }
   const main = git(["rev-parse", "-q", "--verify", `refs/heads/${CORE_BRANCH}`], { cwd: target, allowFail: true }).out;
-  const inUpstream = main && at(["cat-file", "-e", `${main}^{commit}`]) && at(["merge-base", "--is-ancestor", main, upstream.ref]);
+  const inUpstream = main && upstreamHas(["cat-file", "-e", `${main}^{commit}`]) && upstreamHas(["merge-base", "--is-ancestor", main, upstream.ref]);
   const changed = !inUpstream || currentBranch(target) !== CORE_BRANCH || isDirty(target) || operationInProgress(target);
   return changed ? "changed" : "clone";
 }

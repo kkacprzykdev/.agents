@@ -58,7 +58,8 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           # setup-node takes node-version over node-version-file, so the minimum job leaves node-version empty.
-          node-version: ${{ matrix.node-version-file && '' || 'lts/*' }}
+          # An empty string is false in an expression, so the test is on the missing file, not on the empty value.
+          node-version: ${{ !matrix.node-version-file && 'lts/*' || '' }}
           node-version-file: ${{ matrix.node-version-file }}
       - name: Run the ag tests
         working-directory: sync

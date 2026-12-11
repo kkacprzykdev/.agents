@@ -20,11 +20,11 @@ const branchIn = (repo, branch) => world.tryGit(world.base, "--git-dir", repo, "
 const ghCreated = () => world.calls("gh").some((call) => call.args.join(" ") === "repo create .agents --private");
 
 // The pasted line: a new Setup clone next to ~/.agents, then ag init from it. before runs between the two.
-function paste(args = [], { before } = {}) {
+function paste(args = [], { before, env } = {}) {
   const dir = mkdtempSync(join(world.home, ".agents-setup."));
   world.git(world.base, "clone", "-q", world.origin, dir);
   before?.(dir);
-  return world.agFrom(join(dir, "sync", "bin", "ag.mjs"), ["init", ...args]);
+  return world.agFrom(join(dir, "sync", "bin", "ag.mjs"), ["init", ...args], { env });
 }
 
 // A store repository as the user's other computer pushed it: main and a personal profile, with more work when asked.
@@ -150,6 +150,37 @@ test("a repository with only an interrupted setup is reused, and ag new creates 
   assert.match(output, /Created profile personal\./);
   assert.equal(world.git(world.store, "branch", "--show-current"), "personal");
   assert.ok(branchIn(mine, "personal"));
+});
+
+test("a repository that holds only main from an earlier run is reused", () => {
+  const mine = world.bareRepo("mine");
+  ok(paste([mine]));
+  rmSync(world.store, { recursive: true, force: true });
+
+  assert.match(ok(paste([mine])), / {2}ok {4}Repository .*mine\.git holds a setup that stopped partway\. ag init uses it\.\n/);
+  assert.equal(remote("origin"), mine);
+});
+
+test("a repository is a store when main holds a commit of its own, even one named like ag new's", () => {
+  const mine = world.bareRepo("mine");
+  const clone = join(world.base, "other-computer");
+  world.git(world.base, "clone", "-q", world.origin, clone);
+  world.write("profiles/personal/profile.yaml", "parent: main\n", clone);
+  world.commitAll(clone, "Create profile `personal`");
+  world.git(clone, "push", "-q", mine, "main");
+
+  assert.match(fails(paste([mine])), / {2}fail {2}Repository .*mine\.git is already a store \(profiles: none\)\n/);
+  assert.deepEqual(setupClones(), []);
+});
+
+test("the Pre-check fails when git doesn't know the user's name and email", () => {
+  const mine = world.bareRepo("mine");
+  const env = { GIT_AUTHOR_NAME: "", GIT_COMMITTER_NAME: "" };
+
+  const output = fails(paste([mine], { env }));
+
+  assert.match(output, / {2}fail {2}git \d+\.\d+ doesn't know your name and email\n {8}Tell git: git config --global user\.name "Your Name"\n/);
+  assert.deepEqual(setupClones(), []);
 });
 
 test("ag new refuses a profile branch that holds more than its own first commit", () => {
