@@ -2,7 +2,7 @@
 
 Someone who builds on this store keeps their own copy of it, in a repository they own. Its `origin` remote is that repository, and every `ag` push goes there. The store they cloned is their Upstream store, reached through a second remote named `upstream`. They can read it but never push to it.
 
-`ag init` turns a clone of the Upstream store into such a store. It renames the clone's `origin` to `upstream`, adds the user's own repository as `origin`, and pushes `main` there. Without a URL it uses `.agents` on the account the GitHub CLI is signed in to. It creates that repository as private when it does not exist, and reuses it when it is empty or holds only a setup that stopped partway. It never pushes to a repository that is already a store or is the Upstream store itself. When the GitHub CLI can read the repository, it also refuses a public one (ADR 0034).
+`ag init` turns a clone of the Upstream store into such a store. It renames the clone's `origin` to `upstream`, adds the user's own repository as `origin`, and pushes `main` there. It needs the GitHub CLI, signed in, on every run. Without a URL it uses `.agents` on the account the GitHub CLI is signed in to. It creates that repository as private when it does not exist, and reuses it when it is empty or holds only a setup that stopped partway. It never pushes to a repository that is already a store or is the Upstream store itself. It also refuses a public GitHub repository (ADR 0034).
 
 In a store with an `upstream` remote, Core is read-only. Only the Upstream store changes it. A commit of the user's own on `main`, or a Core file changed on a profile branch, would conflict with a later Core change from the Upstream store. So `ag` keeps every edit away from Core:
 

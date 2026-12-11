@@ -2588,7 +2588,7 @@ function createRepoWithGh() {
   const name = basename(STORE_ROOT);
   const result = runTool("gh", ["repo", "create", name, "--private"], { encoding: "utf8" });
   if (result.status !== 0) {
-    throw new Error(`gh repo create ${name} --private failed: ${(result.stderr ?? "").trim()}. ${URL_HINT}`);
+    throw new Error(`gh repo create ${name} --private failed: ${(result.stderr ?? "").trim()}. ${OTHER_URL_HINT}`);
   }
   const url = result.stdout.trim().split("\n").pop().trim();
   log("created", `private repository ${url}`);
@@ -2605,7 +2605,6 @@ const SETUP_CLONE = /^\.agents-setup\./;
 const SETUP_REFS = "refs/ag-setup";
 const NODE_VERSION_FILE = join("sync", ".nvmrc");
 const PUSH_PERMISSIONS = ["ADMIN", "MAINTAIN", "WRITE"];
-const URL_HINT = "Or add the URL of an empty repository after init: ag init <url>";
 const OTHER_URL_HINT = "Or pass the URL of another repository: ag init <url>";
 
 function setupCheck(group, status, label, fix = []) {
@@ -2682,17 +2681,17 @@ function ghStatus() {
   return login ? { state: "ok", login } : { state: "signed-out" };
 }
 
-function ghCheck(gh, urlKnown) {
+// Setup needs gh on every run, with or without a URL. Only gh creates the repository and sees its visibility and access.
+function ghCheck(gh) {
   if (gh.state === "ok") {
     return storeOk(`GitHub CLI signed in as ${gh.login}`);
   }
-  const what = gh.state === "missing" ? "not installed" : "not signed in";
-  if (urlKnown) {
-    return storeSkip(`GitHub CLI (${what}, and not needed with a repository URL)`);
-  }
   return gh.state === "missing"
-    ? storeFail("GitHub CLI is not installed", ["Install it from https://cli.github.com/, then run gh auth login.", URL_HINT])
-    : storeFail("GitHub CLI is not signed in", ["Run gh auth login.", URL_HINT]);
+    ? storeFail("GitHub CLI is not installed", [
+        "Install it from https://cli.github.com/, then run gh auth login.",
+        "Then run the same line again.",
+      ])
+    : storeFail("GitHub CLI is not signed in", ["Run gh auth login, then run the same line again."]);
 }
 
 // found is false only when GitHub says the repository does not exist. Any other failure carries its error.
@@ -2821,7 +2820,7 @@ function repositoryChecks({ url, gh, name, upstream }) {
     }
     repo = { url: view.url.endsWith(".git") ? view.url : `${view.url}.git`, github, view };
   } else {
-    return { checks: [storeSkip("GitHub repository (no GitHub CLI and no URL)")] };
+    return { checks: [storeSkip("GitHub repository (needs the GitHub CLI)")] };
   }
 
   const label = repo.github ? `GitHub repository ${repo.github}` : `Repository ${repo.url}`;
@@ -3370,7 +3369,7 @@ function runInit(args) {
   const checks = [
     gitCheck(),
     nodeCheck(),
-    ghCheck(gh, Boolean(repoUrl)),
+    ghCheck(gh),
     ...repository.checks,
     storeFolderCheck(folder, target),
     editFolderCheck(`${target}-edit`, target),

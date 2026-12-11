@@ -11,6 +11,8 @@ let world;
 beforeEach(() => {
   world = createWorld();
   rmSync(world.store, { recursive: true, force: true });
+  // Setup needs a signed-in gh on every run. A test that checks another gh state replaces this one.
+  world.fakeGh({ login: "alex" });
 });
 afterEach(() => world.cleanup());
 
@@ -49,9 +51,9 @@ test("the pasted line moves its Setup clone to ~/.agents, and ag new creates the
   const output = ok(paste([mine]));
 
   assert.match(output, /^Pre-check: no problems\.\nStore checks\n {2}ok {4}git \d+\.\d+\n {2}ok {4}Node\.js \d+\.\d+\n/);
-  assert.match(output, / {2}skip {2}GitHub CLI \(not installed, and not needed with a repository URL\)\n/);
+  assert.match(output, / {2}ok {4}GitHub CLI signed in as alex\n/);
   assert.match(output, / {2}ok {4}Repository .*mine\.git is empty\. ag init uses it\.\n/);
-  assert.match(output, / {2}skip {2}Private repository \(needs the GitHub CLI\)\n {2}skip {2}Push access \(needs the GitHub CLI\)\n/);
+  assert.match(output, / {2}skip {2}Private repository \(not a GitHub repository\)\n {2}skip {2}Push access \(not a GitHub repository\)\n/);
   assert.match(output, / {2}ok {4}~\/\.agents is free\n {2}ok {4}~\/\.agents-edit is free\n/);
   if (!WINDOWS) {
     assert.match(output, / {2}skip {2}Developer Mode \(Windows only\)\n/);
@@ -98,17 +100,20 @@ test("a failed Pre-check lists every problem with its fix, deletes the Setup clo
   assert.equal(ghCreated(), false);
 });
 
-test("without a URL, the Pre-check tells a missing gh from a signed-out one", () => {
+test("the Pre-check tells a missing gh from a signed-out one", () => {
+  world.stub("gh", "process.exit(1);\n");
   const missing = fails(paste());
   assert.match(
     missing,
-    / {2}fail {2}GitHub CLI is not installed\n {8}Install it from https:\/\/cli\.github\.com\/, then run gh auth login\.\n {8}Or add the URL of an empty repository after init: ag init <url>\n/,
+    / {2}fail {2}GitHub CLI is not installed\n {8}Install it from https:\/\/cli\.github\.com\/, then run gh auth login\.\n {8}Then run the same line again\.\n/,
   );
-  assert.match(missing, / {2}skip {2}GitHub repository \(no GitHub CLI and no URL\)\n/);
+  assert.match(missing, / {2}skip {2}GitHub repository \(needs the GitHub CLI\)\n/);
+  // A URL picks another repository. It doesn't stand in for gh.
+  assert.match(fails(paste([world.bareRepo("mine")])), / {2}fail {2}GitHub CLI is not installed\n/);
 
   world.fakeGh({ login: null });
   const signedOut = fails(paste());
-  assert.match(signedOut, / {2}fail {2}GitHub CLI is not signed in\n {8}Run gh auth login\.\n {8}Or add the URL/);
+  assert.match(signedOut, / {2}fail {2}GitHub CLI is not signed in\n {8}Run gh auth login, then run the same line again\.\n/);
 
   assert.equal(existsSync(world.store), false);
   assert.deepEqual(setupClones(), []);

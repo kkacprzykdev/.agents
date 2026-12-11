@@ -12,7 +12,7 @@ Many people use several coding agents, because they have different subscriptions
 - Bring your files from Cursor, Claude, or Codex as they are. Each one reaches all three coding agents.
 - Get the same setup on every computer. See [Set it up on another computer](#already-have-a-store).
 - Use any coding agent. A new one is one entry in `sync/runtimes.yaml`.
-- Run it on macOS, Linux, or Windows. You need only git and Node.js. The GitHub CLI is highly recommended.
+- Run it on macOS, Linux, or Windows. You need git, Node.js, and the GitHub CLI.
 
 ### Yours to keep
 
@@ -68,9 +68,9 @@ You write your files in a profile. Core stays read-only, so an update from this 
 
 ### Before you start
 
-- You need git and Node.js 22 or newer.
+- You need git, Node.js 22 or newer, and the [GitHub CLI](https://cli.github.com/), signed in with `gh auth login`.
 - **Windows:** turn on Developer Mode in Settings → System → For developers. `ag sync` links artifacts with symlinks, and Windows creates file symlinks only in Developer Mode.
-- **Highly recommended:** the [GitHub CLI](https://cli.github.com/), signed in with `gh auth login`. With it, `ag init` creates a private repository named `.agents` on your GitHub account, or uses the one you already have when it is empty. Without it, create an empty private repository yourself, with no README or license, and pass its URL to `ag init`.
+- `ag init` uses the GitHub CLI to create a private repository named `.agents` on your GitHub account, or to use the one you already have when it is empty. It also checks that your repository is private and that you can push to it.
 
 You don't need to clear anything by hand first. Before it creates anything, setup runs a Pre-check. It lists everything in the way, such as an existing `~/.agents` folder from the skills installer or a real `~/.claude/CLAUDE.md`, with the command that fixes each one.
 
@@ -90,14 +90,14 @@ $d = "$HOME\.agents-setup.$(Get-Random)"; git clone https://github.com/kkacprzyk
 
 The line names your first profile `personal`. To choose another name, change `personal` at its end before you run it. The name becomes a branch name, so use letters, digits, dots, dashes, or underscores.
 
-Without the GitHub CLI, add your empty repository's URL after `init`, for example `init https://github.com/<you>/.agents`.
+To use a repository with another name, add its URL after `init`, for example `init https://github.com/<you>/my-store`. It must be empty and private.
 
 <details>
 <summary>What these commands do</summary>
 
 The line clones this repository into a new temporary folder next to `~/.agents`, named `~/.agents-setup.<random>`, and runs `ag init` from it.
 
-`ag init` first runs the Pre-check. It checks git and Node.js, the GitHub CLI or your URL, your repository, `~/.agents`, `~/.agents-edit`, and Developer Mode on Windows. These are the Store checks. It also checks the agent homes for real files that would block your first profile's links. These are the Profile checks. Each line says `ok`, `fail`, or `skip`, and a `fail` has its fix under it. When any check fails, `ag init` deletes the temporary folder, changes nothing, and stops, so `ag new` does not run. Fix what it lists, then paste the same line again.
+`ag init` first runs the Pre-check. It checks git and Node.js, the GitHub CLI, your repository, `~/.agents`, `~/.agents-edit`, and Developer Mode on Windows. These are the Store checks. It also checks the agent homes for real files that would block your first profile's links. These are the Profile checks. Each line says `ok`, `fail`, or `skip`, and a `fail` has its fix under it. When any check fails, `ag init` deletes the temporary folder, changes nothing, and stops, so `ag new` does not run. Fix what it lists, then paste the same line again.
 
 When every check passes, `ag init` renames the temporary folder to `~/.agents`. It renames the clone's `origin` remote to `upstream` and adds your own repository as `origin`. Then it pushes `main` there, turns on the git hooks, and writes the `ag` Launcher: `~/.local/bin/ag` on macOS and Linux, and `ag.cmd` plus an `ag` shell script for Git Bash in `%USERPROFILE%\.local\bin` on Windows. The Launcher runs `~/.agents/sync/bin/ag.mjs` with whichever `node` comes first on `PATH`, so `ag` keeps working after you switch Node versions.
 
@@ -271,7 +271,7 @@ When both checkouts have changes, both blocks are printed, `~/.agents` first. A 
 
 **`ag init [<url>]`** turns a clone of the Upstream store into your own store. It runs a Pre-check first and changes nothing when any check fails. When it runs from a Setup clone, a folder named `.agents-setup.*` next to `~/.agents`, it deletes that clone on a failure. When every check passes, it renames the clone to `~/.agents`. When `~/.agents` already holds a clone of the same Upstream store, with no profile and no changes of yours, it deletes the Setup clone and continues in `~/.agents`. It also removes Setup clones that earlier runs left. In a store that already has a profile, it prints `setup is done` and exits with success.
 
-Your repository is `<url>` when you pass one. Without a URL, it is the repository `origin` already points to, when an earlier run set it. Otherwise it is `.agents` on the account `gh` is signed in to. When that repository does not exist, `ag init` creates it with `gh repo create .agents --private`. It reuses an empty repository, and one that holds only an interrupted setup: `main` at an Upstream store commit, plus profile branches that each hold only `ag new`'s first commit. It reports a repository that is already a store, with the link to "Already have a store?", your store URL, and its profile names. It also reports the Upstream store itself, a repository with unrelated history, and one it can't reach. With `gh`, it reports a public repository and one you can't push to. Without `gh`, those two checks show `skip`.
+Your repository is `<url>` when you pass one. Without a URL, it is the repository `origin` already points to, when an earlier run set it. Otherwise it is `.agents` on the account `gh` is signed in to. When that repository does not exist, `ag init` creates it with `gh repo create .agents --private`. It reuses an empty repository, and one that holds only an interrupted setup: `main` at an Upstream store commit, plus profile branches that each hold only `ag new`'s first commit. It reports a repository that is already a store, with the link to "Already have a store?", your store URL, and its profile names. It also reports the Upstream store itself, a repository with unrelated history, and one it can't reach. It reports a public repository and one you can't push to. `ag init` needs `gh` signed in on every run, with or without a URL. For a repository that is not on GitHub, the public and push checks show `skip`.
 
 Then it renames `origin` to `upstream` and adds your repository as `origin`. A URL passed on a rerun replaces `origin`. It pushes `main` to `origin`, sets `core.hooksPath=.githooks`, and writes the Launcher, as every command that syncs does (see below). Each of these steps does nothing when it is already done.
 

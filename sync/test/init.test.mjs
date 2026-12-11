@@ -6,6 +6,8 @@ import { createDefault, createWorld, fails, ok } from "./world.mjs";
 let world;
 beforeEach(() => {
   world = createWorld();
+  // ag init needs a signed-in gh on every run, with or without a URL.
+  world.fakeGh({ login: "alex" });
 });
 afterEach(() => world.cleanup());
 
@@ -40,8 +42,6 @@ test("ag init with a URL takes Core from upstream and pushes to the user's own o
 });
 
 test("ag init without a URL creates a private repository with gh", () => {
-  world.fakeGh({ login: "alex" });
-
   ok(world.ag(["init"]));
 
   assert.ok(world.calls("gh").some((call) => call.args.join(" ") === "repo create .agents --private"));
@@ -49,8 +49,10 @@ test("ag init without a URL creates a private repository with gh", () => {
   assert.equal(remote("upstream"), world.origin);
 });
 
-test("ag init without a URL or gh explains how to pass a URL and changes nothing", () => {
-  assert.match(fails(world.ag(["init"])), /ag init <url>/);
+test("ag init without gh refuses, even with a URL, and changes nothing", () => {
+  world.stub("gh", "process.exit(1);\n");
+
+  assert.match(fails(world.ag(["init", world.bareRepo("mine")])), / {2}fail {2}GitHub CLI is not installed\n/);
   assert.equal(remote("origin"), world.origin);
 });
 

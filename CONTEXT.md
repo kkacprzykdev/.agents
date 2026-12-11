@@ -113,7 +113,7 @@ Running every Setup check that a command needs, before that command changes anyt
 _Avoid_: doctor, preflight, health check
 
 **Store check**:
-A Setup check about the computer and the store's place: git, Node.js, the GitHub CLI or a URL, the user's repository, `~/.agents`, `~/.agents-edit`, and Developer Mode on Windows.
+A Setup check about the computer and the store's place: git, Node.js, the GitHub CLI, the user's repository, `~/.agents`, `~/.agents-edit`, and Developer Mode on Windows.
 _Avoid_: doctor, preflight, health check
 
 **Profile check**:
