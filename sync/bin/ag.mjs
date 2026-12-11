@@ -7,11 +7,13 @@ import {
   existsSync,
   lstatSync,
   mkdirSync,
+  mkdtempSync,
   readdirSync,
   readFileSync,
   readlinkSync,
   realpathSync,
   renameSync,
+  rmdirSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -20,20 +22,27 @@ import {
 } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { basename, delimiter, dirname, isAbsolute, join, normalize, relative, resolve, sep } from "node:path";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const STORE_ROOT = findStoreRoot();
-const EDIT_WORKTREE = `${STORE_ROOT}-edit`;
-const PROFILES_DIR = join(STORE_ROOT, "profiles");
-const ACTIVE_FILE = join(PROFILES_DIR, ".env.active");
-const RUNTIMES_FILE = join(STORE_ROOT, "sync", "runtimes.yaml");
+// Every path below follows the store root. ag init moves the store from its Setup clone into ~/.agents
+// and then calls setStoreRoot again, so the rest of the command runs on the moved store.
+let STORE_ROOT;
+let EDIT_WORKTREE;
+let PROFILES_DIR;
+let ACTIVE_FILE;
+let RUNTIMES_FILE;
 // The Derived files, which ag sync rebuilds on every run. Git ignores the folder.
-const GENERATED_DIR = join(STORE_ROOT, "sync", ".generated");
-const MIGRATIONS_DIR = join("sync", "migrations");
+let GENERATED_DIR;
 // The folders that Sync links from: profiles, Store and Core-owner artifacts, and third-party skills.
-const SOURCE_ROOTS = ["profiles", "artifacts", "skills"].map((folder) => join(STORE_ROOT, folder));
+let SOURCE_ROOTS;
+// The checkout a sync plan reads its sources from. It is the store root, except while a Pre-check plans a profile
+// in a temporary worktree.
+let planRoot;
+let gitPaths = null;
+setStoreRoot(findStoreRoot());
+const MIGRATIONS_DIR = join("sync", "migrations");
 // The agent homes Sync synced on this computer. It lives in the clone's git directory and is never committed.
 const AGENT_HOMES_RECORD = "ag-agent-homes";
 const MIGRATION_FILE = /^(\d{4})-[a-z0-9][a-z0-9-]*\.mjs$/;
@@ -56,10 +65,13 @@ const HELP = `ag — manage the ~/.agents store
 
 Usage:
   ag help                         Show this help.
-  ag init [<url>]                 Turn a fresh clone into your own store: upstream for Core, origin for your pushes.
+  ag init [<url>]                 Turn a clone of the Upstream store into your own store: upstream for Core, origin
+                                  for your pushes. A Pre-check runs first and lists every problem with its fix.
+                                  Run from a Setup clone, it moves the clone to ~/.agents. Safe to run again.
                                   Writes the Launcher ~/.local/bin/ag, which runs ag with the node on PATH.
   ag new <name> [--from <parent>] [--protect] [--clean]
-                                  Create a profile branch from main, or from a parent profile.
+                                  Create a profile branch from main, or from a parent profile, after a Pre-check.
+                                  For the Active profile, finish the steps an earlier run did not.
                                   --clean creates a clean profile from main, which links no store artifacts.
   ag use <profile>                Check out the profile's branch, then sync.
   ag sync [--dry-run]             Recreate the symlinks in every coding agent for the Active profile's Lineage.
@@ -87,6 +99,18 @@ Usage:
 Store root:    ${STORE_ROOT}
 Edit worktree: ${EDIT_WORKTREE}
 `;
+
+function setStoreRoot(root) {
+  STORE_ROOT = root;
+  EDIT_WORKTREE = `${root}-edit`;
+  PROFILES_DIR = join(root, "profiles");
+  ACTIVE_FILE = join(PROFILES_DIR, ".env.active");
+  RUNTIMES_FILE = join(root, "sync", "runtimes.yaml");
+  GENERATED_DIR = join(root, "sync", ".generated");
+  SOURCE_ROOTS = ["profiles", "artifacts", "skills"].map((folder) => join(root, folder));
+  planRoot = root;
+  gitPaths = null;
+}
 
 // ag acts on the main checkout, even when it runs from the copy in the Edit worktree.
 function findStoreRoot() {
@@ -313,7 +337,7 @@ function readProfileConfig(profile, ref) {
     }
     content = result.out;
   } else {
-    const absolute = join(STORE_ROOT, path);
+    const absolute = join(planRoot, path);
     if (!existsSync(absolute)) {
       throw new Error(`Profile "${profile}" has no ${path}`);
     }
@@ -527,12 +551,10 @@ function visibleEntries(dir) {
   );
 }
 
-let gitPaths = null;
-
 // Store paths git tracks, and untracked paths it does not ignore. Read once per sync.
 function storeGitPaths() {
   if (!gitPaths) {
-    const list = (args) => git(["ls-files", "-z", ...args]).out.split("\0").filter(Boolean);
+    const list = (args) => git(["ls-files", "-z", ...args], { cwd: planRoot }).out.split("\0").filter(Boolean);
     gitPaths = {
       tracked: list([]),
       untracked: list(["--others", "--exclude-standard"]),
@@ -542,7 +564,7 @@ function storeGitPaths() {
 }
 
 function topEntries(paths, sourceDir) {
-  const prefix = `${relative(STORE_ROOT, sourceDir).split(sep).join("/")}/`;
+  const prefix = `${relative(planRoot, sourceDir).split(sep).join("/")}/`;
   return new Set(
     paths.filter((path) => path.startsWith(prefix)).map((path) => path.slice(prefix.length).split("/")[0]),
   );
@@ -613,7 +635,7 @@ function collectLineage(chain, options, { quiet }) {
     const byName = new Map();
     let existingSourceCount = 0;
     for (const source of sources) {
-      const sourceDir = resolve(STORE_ROOT, source);
+      const sourceDir = resolve(planRoot, source);
       if (!existsSync(sourceDir)) {
         if (!quiet) {
           log("warn", `Skipping missing source directory: ${sourceDir}`);
@@ -1307,10 +1329,11 @@ function instructionNames(agent) {
 
 // Each Runtime target folder ag sync fills, with its links, and every Derived file they need. ag sync and ag status
 // build the same plan, so ag status can compare it with what is on disk.
-function syncPlan(profile, { quiet = false } = {}) {
+// ownsCore defaults to this store's own answer. A Pre-check passes the answer of the store being set up.
+function syncPlan(profile, { quiet = false, ownsCore = !hasRemote(UPSTREAM) } = {}) {
   const chain = lineage(profile);
   const { clean } = readProfileConfig(profile);
-  const collected = collectLineage(chain, { clean, ownsCore: !hasRemote(UPSTREAM) }, { quiet });
+  const collected = collectLineage(chain, { clean, ownsCore }, { quiet });
   const plan = { collected, targets: [], derived: new Map(), syncedHomes: [] };
   const runtimes = loadRuntimes();
   const agentOwned = agentOwnedPaths(runtimes);
@@ -2375,42 +2398,58 @@ function parseNewArgs(args) {
   return options;
 }
 
-// The instruction files a new profile's Lineage links, and the AGENTS.md among them.
-function newLineageInstructions(name, parent, clean) {
-  const ownAgents = `${artifactFolder(name, "instructions")}AGENTS.md`;
-  if (clean) {
-    return { files: [], agentsPath: ownAgents };
+// A branch that only ag new's own commit separates from every other branch, as an interrupted ag new leaves it.
+function holdsOnlyNewCommit(branch) {
+  const refs = [];
+  if (localBranchExists(branch)) {
+    refs.push(`refs/heads/${branch}`);
   }
-  if (parent === CORE_BRANCH) {
-    return { files: Object.keys(DEFAULT_INSTRUCTIONS), agentsPath: ownAgents };
+  if (remoteHasBranch(branch)) {
+    git(["fetch", "origin", `+${branch}:refs/remotes/origin/${branch}`]);
+    refs.push(`refs/remotes/origin/${branch}`);
   }
-  const paths = lineage(parent, parent).flatMap((profile) =>
-    INSTRUCTION_FILES.map((file) => `${artifactFolder(profile, "instructions")}${file}`),
-  ).filter((path) => treeHas(parent, path));
-  return {
-    files: INSTRUCTION_FILES.filter((file) => paths.some((path) => path.endsWith(`/${file}`))),
-    agentsPath: paths.find((path) => path.endsWith("/AGENTS.md")) ?? ownAgents,
-  };
+  const own = git(["log", "--format=%s", ...refs, "--not", `--exclude=${branch}`, "--branches", `--exclude=origin/${branch}`, "--remotes"]).out
+    .split("\n")
+    .filter(Boolean);
+  return own.length === 1 && own[0] === `Create profile \`${branch}\``;
 }
 
-// Real files with these names in the agent homes, which ag sync would report as Blockers.
-function realInstructionFiles(files) {
-  const found = [];
-  for (const [agent, runtime] of Object.entries(loadRuntimes())) {
-    const target = runtime.targets.instructions;
-    const dir = target && join(expandPath(runtime.home), target);
-    if (!dir || !existsSync(dir)) {
-      continue;
-    }
-    const names = new Set(files.filter((file) => instructionNames(agent).includes(file)).map((file) => file.toLowerCase()));
-    for (const entry of readdirSync(dir)) {
-      const path = join(dir, entry);
-      if (names.has(entry.toLowerCase()) && !lstatSync(path).isSymbolicLink()) {
-        found.push(path);
-      }
-    }
+function removeLeftoverBranch(branch) {
+  const holder = branchHolder(branch);
+  if (holder) {
+    git(["switch", "--detach"], { cwd: holder });
   }
-  return found;
+  if (localBranchExists(branch)) {
+    git(["branch", "-D", branch]);
+  }
+  if (remoteHasBranch(branch)) {
+    // The lease names the tip that holdsOnlyNewCommit inspected, so a newer push from another computer survives.
+    const tip = git(["rev-parse", `refs/remotes/origin/${branch}`]).out;
+    if (!gitVisible(["push", `--force-with-lease=${branch}:${tip}`, "origin", "--delete", branch], STORE_ROOT)) {
+      throw new Error(`git push origin --delete ${branch} failed.`);
+    }
+    remoteBranches.delete(branch);
+  }
+  log("removed", `branch "${branch}", which an interrupted ag new left. ag new creates it again.`);
+}
+
+// ag new for the Active profile finishes the steps an earlier run did not, each safe to repeat.
+async function finishNew(name, protect) {
+  const checks = [editFolderCheck(EDIT_WORKTREE, STORE_ROOT), developerModeCheck()];
+  const plan = syncPlan(name, { quiet: true });
+  if (printPreCheck([...checks, ...blockerChecks(plan, agentsFileInForce(plan, name))], `profile ${name}`)) {
+    throw new Error(`The Pre-check found problems, listed above. Fix each one, then run ag new ${name} again.`);
+  }
+  // An earlier run can stop after its commit and before it protects the branch. Protect it before the push.
+  if (protect) {
+    runProtect(name);
+  }
+  if (aheadOfOrigin(name, STORE_ROOT)) {
+    pushBranch(name, STORE_ROOT);
+  }
+  ensureEditWorktree();
+  await runUpdate();
+  console.log(`Profile ${name} is set up.`);
 }
 
 async function runNew(args) {
@@ -2430,8 +2469,13 @@ async function runNew(args) {
   }
   assertOrigin();
   assertCheckoutsReady();
-  if (localBranchExists(name) || remoteHasBranch(name)) {
-    throw new Error(`Branch "${name}" already exists.`);
+  if (activeProfileOrNull() === name && currentBranch() === name) {
+    await finishNew(name, protect);
+    return;
+  }
+  const leftover = localBranchExists(name) || remoteHasBranch(name);
+  if (leftover && !holdsOnlyNewCommit(name)) {
+    throw new Error(`Profile ${name} exists. Switch to it with ag use ${name}.`);
   }
 
   const parent = from ?? CORE_BRANCH;
@@ -2451,22 +2495,25 @@ async function runNew(args) {
     parentConfig = readProfileConfig(parent, parent);
   }
 
-  // ag new commits and pushes before its first sync, so a Blocker found there would leave the profile half set up.
-  const instructions = newLineageInstructions(name, parent, clean);
-  const blocking = realInstructionFiles(instructions.files);
-  if (blocking.length) {
-    throw new Error(
-      [
-        "These real global instruction files would block ag sync, so ag new changed nothing:",
-        ...blocking.map((path) => `  ${display(path)}`),
-        `Rename each one, for example to ${basename(blocking[0])}.old. Then run ag new again, and move their text into ${instructions.agentsPath}.`,
-      ].join("\n"),
-    );
-  }
-
   const profileDir = join(PROFILES_DIR, name);
   if (existsSync(profileDir) && readdirSync(profileDir).length) {
     throw new Error(`${display(profileDir)} already exists on disk. Move it away first.`);
+  }
+
+  // ag new commits and pushes before its first sync, so a Blocker found there would leave the profile half set up.
+  const checks = [
+    editFolderCheck(EDIT_WORKTREE, STORE_ROOT),
+    developerModeCheck(),
+    ...profileChecks({ name, parent, clean, ownsCore: !hasRemote(UPSTREAM) }),
+  ];
+  const failures = printPreCheck(checks, `profile ${name}`);
+  if (failures) {
+    throw new Error(
+      `The Pre-check found ${failures} problem${failures === 1 ? "" : "s"}, so ag new changed nothing. Fix each one as shown above, then run ag new again.`,
+    );
+  }
+  if (leftover) {
+    removeLeftoverBranch(name);
   }
 
   // Today's skeleton is at the running ag's level. Its checkout holds the running ag, and the switch below
@@ -2475,19 +2522,7 @@ async function runNew(args) {
   git(["switch", "-c", name, parent]);
 
   const localFiles = parentConfig?.localFiles ?? [];
-  mkdirSync(profileDir, { recursive: true });
-  writeFileSync(
-    join(profileDir, "profile.yaml"),
-    serializeProfileYaml({ parent, clean, localFiles, migrationLevel }),
-  );
-  for (const kind of KINDS) {
-    const kindDir = join(profileDir, "artifacts", `${kind}-profile-me`);
-    mkdirSync(kindDir, { recursive: true });
-    const files = kind === "instructions" && !clean && !from ? DEFAULT_INSTRUCTIONS : { ".gitkeep": "" };
-    for (const [file, content] of Object.entries(files)) {
-      writeFileSync(join(kindDir, file), content);
-    }
-  }
+  writeProfileSkeleton(profileDir, { parent, clean, localFiles, migrationLevel });
 
   excludeLocalFiles([{ profile: name, localFiles }]);
   for (const file of localFiles) {
@@ -2548,23 +2583,485 @@ function runPush() {
   }
 }
 
+// The Pre-check has already found gh signed in and no repository of this name.
 function createRepoWithGh() {
-  const urlHint = "Or pass the URL of your own empty repository: ag init <url>";
-  if (!toolAvailable("gh")) {
-    throw new Error(`The GitHub CLI (gh) is not installed, so ag init cannot create your repository. ${urlHint}`);
-  }
-  if (!toolAvailable("gh", ["auth", "status"])) {
-    throw new Error(`gh is not signed in. Run gh auth login, then ag init again. ${urlHint}`);
-  }
   const name = basename(STORE_ROOT);
   const result = runTool("gh", ["repo", "create", name, "--private"], { encoding: "utf8" });
   if (result.status !== 0) {
-    throw new Error(`gh repo create ${name} --private failed: ${(result.stderr ?? "").trim()}. ${urlHint}`);
+    throw new Error(`gh repo create ${name} --private failed: ${(result.stderr ?? "").trim()}. ${OTHER_URL_HINT}`);
   }
   const url = result.stdout.trim().split("\n").pop().trim();
   log("created", `private repository ${url}`);
   return url.endsWith(".git") ? url : `${url}.git`;
 }
+
+// Setup checks. Each one belongs to the Store group or the Profile group, has a status (ok, fail, or skip), and a
+// label. A skip names its reason in the label. A fail carries the lines that fix it. ag init and ag new run them as
+// their Pre-check, before they change anything.
+const STORE_CHECK = "store";
+const PROFILE_CHECK = "profile";
+// The pasted setup line clones the Upstream store into a folder with this prefix, next to ~/.agents.
+const SETUP_CLONE = /^\.agents-setup\./;
+const SETUP_REFS = "refs/ag-setup";
+const NODE_VERSION_FILE = join("sync", ".nvmrc");
+const PUSH_PERMISSIONS = ["ADMIN", "MAINTAIN", "WRITE"];
+const OTHER_URL_HINT = "Or pass the URL of another repository: ag init <url>";
+
+function setupCheck(group, status, label, fix = []) {
+  return { group, status, label, fix };
+}
+
+const storeOk = (label) => setupCheck(STORE_CHECK, "ok", label);
+const storeFail = (label, fix) => setupCheck(STORE_CHECK, "fail", label, fix);
+const storeSkip = (label) => setupCheck(STORE_CHECK, "skip", label);
+
+function printPreCheck(checks, profileHeading) {
+  const failures = checks.filter((check) => check.status === "fail").length;
+  console.log(
+    failures ? `Pre-check: ${failures} problem${failures === 1 ? "" : "s"}. Nothing was changed.` : "Pre-check: no problems.",
+  );
+  for (const [group, heading] of [
+    [STORE_CHECK, "Store checks"],
+    [PROFILE_CHECK, `Profile checks (${profileHeading})`],
+  ]) {
+    const inGroup = checks.filter((check) => check.group === group);
+    if (inGroup.length) {
+      console.log(heading);
+    }
+    for (const check of inGroup) {
+      console.log(`  ${check.status.padEnd(6)}${check.label}`);
+      for (const line of check.fix) {
+        console.log(`        ${line}`);
+      }
+    }
+  }
+  return failures;
+}
+
+function renameFix(path, to = `${path}.old`) {
+  return `Rename it: mv ${display(path)} ${display(to)}`;
+}
+
+// A commit needs a name and an email, and the first one comes after the Pre-check, in ag new.
+function gitCheck() {
+  const label = `git ${git(["--version"]).out.match(/\d+\.\d+/)?.[0] ?? ""}`.trim();
+  const known = ["GIT_AUTHOR_IDENT", "GIT_COMMITTER_IDENT"].every((ident) => git(["var", ident], { allowFail: true }).ok);
+  if (known) {
+    return storeOk(label);
+  }
+  return storeFail(`${label} doesn't know your name and email`, [
+    'Tell git: git config --global user.name "Your Name"',
+    "Then: git config --global user.email you@example.com",
+  ]);
+}
+
+// sync/.nvmrc is the one place that holds the minimum Node.js version. CI reads it too.
+function nodeCheck() {
+  const [major, minor] = process.versions.node.split(".").map(Number);
+  const file = join(STORE_ROOT, NODE_VERSION_FILE);
+  const minimum = existsSync(file) ? Number.parseInt(readFileSync(file, "utf8"), 10) : Number.NaN;
+  const label = `Node.js ${major}.${minor}`;
+  if (Number.isNaN(minimum) || major >= minimum) {
+    return storeOk(label);
+  }
+  return storeFail(`${label} is older than Node.js ${minimum}`, [
+    `Install Node.js ${minimum} or newer from https://nodejs.org/, then run the same line again.`,
+  ]);
+}
+
+function ghStatus() {
+  if (!toolAvailable("gh")) {
+    return { state: "missing" };
+  }
+  if (!toolAvailable("gh", ["auth", "status"])) {
+    return { state: "signed-out" };
+  }
+  const result = runTool("gh", ["api", "user", "--jq", ".login"], { encoding: "utf8" });
+  const login = result.status === 0 ? (result.stdout ?? "").trim() : "";
+  return login ? { state: "ok", login } : { state: "signed-out" };
+}
+
+// Setup needs gh on every run, with or without a URL. Only gh creates the repository and sees its visibility and access.
+function ghCheck(gh) {
+  if (gh.state === "ok") {
+    return storeOk(`GitHub CLI signed in as ${gh.login}`);
+  }
+  return gh.state === "missing"
+    ? storeFail("GitHub CLI is not installed", [
+        "Install it from https://cli.github.com/, then run gh auth login.",
+        "Then run the same line again.",
+      ])
+    : storeFail("GitHub CLI is not signed in", ["Run gh auth login, then run the same line again."]);
+}
+
+// found is false only when GitHub says the repository does not exist. Any other failure carries its error.
+function ghRepoView(repo) {
+  const result = runTool("gh", ["repo", "view", repo, "--json", "url,visibility,viewerPermission"], { encoding: "utf8" });
+  const error = (result.stderr ?? "").trim();
+  if (result.status === 0) {
+    try {
+      return { found: true, ...JSON.parse(result.stdout) };
+    } catch {
+      return { error: "gh printed no repository details" };
+    }
+  }
+  return /could not resolve to a repository|not found|404/i.test(error) ? { found: false } : { error: error || `exit ${result.status}` };
+}
+
+// gh checks github.com only, so a repository on another host has no GitHub name.
+function githubName(url) {
+  try {
+    const { host, name } = githubRepo(url);
+    return host === "github.com" ? name : null;
+  } catch {
+    return null;
+  }
+}
+
+function webUrl(url) {
+  try {
+    const { host, name } = githubRepo(url);
+    return `https://${host}/${name}`;
+  } catch {
+    return url;
+  }
+}
+
+// One repository can have several URLs: https or ssh, with or without .git, in any letter case.
+function repoIdentity(url) {
+  try {
+    const { host, name } = githubRepo(url);
+    return `${host}/${name}`.toLowerCase();
+  } catch {
+    return foldCase(realpathOrSelf(expandPath(url)));
+  }
+}
+
+// The URL as written in the config. git remote get-url would apply url.insteadOf rewrites.
+function rawRemoteUrl(remote, cwd = STORE_ROOT) {
+  return git(["config", "--get", `remote.${remote}.url`], { cwd, allowFail: true }).out || null;
+}
+
+// The Upstream store this run sets up from: origin of a fresh clone, or upstream once an earlier run renamed it.
+function upstreamOf(setupClone) {
+  const remote = rawRemoteUrl(UPSTREAM) ? UPSTREAM : "origin";
+  const url = rawRemoteUrl(remote);
+  if (!url) {
+    throw new Error("no origin remote. Clone the Upstream store first, as the README's Step 1 does.");
+  }
+  if (!setupClone) {
+    git(["fetch", "-q", remote, `+refs/heads/${CORE_BRANCH}:refs/remotes/${remote}/${CORE_BRANCH}`], { allowFail: true });
+  }
+  return { url, cwd: STORE_ROOT, ref: `refs/remotes/${remote}/${CORE_BRANCH}` };
+}
+
+// What the repository's branches hold, compared with the Upstream store's history. The fetched refs are removed again.
+function classifyRepository(url, upstream) {
+  const { cwd } = upstream;
+  const setupRefs = () =>
+    git(["for-each-ref", "--format=%(refname)", SETUP_REFS], { cwd, allowFail: true }).out.split("\n").filter(Boolean);
+  const fetched = git(["fetch", "-q", "--no-tags", url, `+refs/heads/*:${SETUP_REFS}/*`], { cwd, allowFail: true });
+  try {
+    if (!fetched.ok) {
+      return { state: "unreachable", error: fetched.err.split("\n").filter(Boolean).pop() };
+    }
+    const heads = setupRefs();
+    if (!heads.length) {
+      return { state: "empty" };
+    }
+    if (!heads.some((ref) => git(["merge-base", ref, upstream.ref], { cwd, allowFail: true }).ok)) {
+      return { state: "unrelated" };
+    }
+    const profiles = heads.map((ref) => ref.slice(SETUP_REFS.length + 1)).filter((name) => name !== CORE_BRANCH);
+    // main holds no commit of its own, and each profile branch holds exactly ag new's first commit.
+    const ownSubjects = (ref) => git(["log", "--format=%s", ref, "--not", upstream.ref], { cwd }).out.split("\n").filter(Boolean);
+    const interrupted = heads.every((ref) => {
+      const name = ref.slice(SETUP_REFS.length + 1);
+      const own = ownSubjects(ref);
+      return name === CORE_BRANCH ? !own.length : own.length === 1 && own[0] === `Create profile \`${name}\``;
+    });
+    return { state: interrupted ? "interrupted" : "store", profiles };
+  } finally {
+    for (const ref of setupRefs()) {
+      git(["update-ref", "-d", ref], { cwd, allowFail: true });
+    }
+  }
+}
+
+function secondComputerFix(upstream, storeUrl) {
+  return [
+    'This may be your second computer. Follow "Already have a store?":',
+    `${webUrl(upstream.url)}#already-have-a-store`,
+    `Your store URL: ${webUrl(storeUrl)}`,
+  ];
+}
+
+// The checks on the repository that setup pushes to. create is true when ag init creates it with gh.
+function repositoryChecks({ url, gh, name, upstream }) {
+  let repo;
+  if (url) {
+    repo = { url, github: githubName(url) };
+  } else if (gh.state === "ok") {
+    const github = `${gh.login}/${name}`;
+    const view = ghRepoView(github);
+    if (view.found === false) {
+      return {
+        checks: [storeOk(`GitHub repository ${github} does not exist yet. ag init creates it as a private repository.`)],
+        create: true,
+      };
+    }
+    if (!view.found) {
+      return {
+        checks: [
+          storeFail(`GitHub repository ${github} can't be read`, [
+            `gh repo view failed: ${view.error}`,
+            "Check your connection and gh auth status, then run the same line again.",
+          ]),
+        ],
+      };
+    }
+    repo = { url: view.url.endsWith(".git") ? view.url : `${view.url}.git`, github, view };
+  } else {
+    return { checks: [storeSkip("GitHub repository (needs the GitHub CLI)")] };
+  }
+
+  const label = repo.github ? `GitHub repository ${repo.github}` : `Repository ${repo.url}`;
+  // The Upstream store wins over every other case, so setup never pushes to it.
+  if (repoIdentity(repo.url) === repoIdentity(upstream.url)) {
+    return {
+      checks: [storeFail(`${label} is the Upstream store, which you never push to`, [...secondComputerFix(upstream, repo.url), OTHER_URL_HINT])],
+    };
+  }
+  const found = classifyRepository(repo.url, upstream);
+  const failed = {
+    unreachable: () =>
+      storeFail(`${label} can't be reached`, [
+        ...(found.error ? [found.error] : []),
+        "Check the URL and your access, then run the same line again with the right URL.",
+      ]),
+    unrelated: () =>
+      storeFail(`${label} holds another project`, [`${OTHER_URL_HINT}. Or rename that repository.`]),
+    store: () =>
+      storeFail(`${label} is already a store (profiles: ${found.profiles.join(", ") || "none"})`, [
+        ...secondComputerFix(upstream, repo.url),
+        "To start over instead, delete that repository, or pass the URL of another one: ag init <url>",
+      ]),
+  }[found.state];
+  if (failed) {
+    return { checks: [failed()] };
+  }
+  const reused = storeOk(
+    found.state === "empty" ? `${label} is empty. ag init uses it.` : `${label} holds a setup that stopped partway. ag init uses it.`,
+  );
+  return { checks: [reused, ...accessChecks(repo, gh, label)], url: repo.url };
+}
+
+// Visibility and push access, which only gh can see.
+function accessChecks(repo, gh, label) {
+  let reason = gh.state !== "ok" ? "needs the GitHub CLI" : !repo.github ? "not a GitHub repository" : null;
+  let view = repo.view;
+  if (!reason && !view) {
+    view = ghRepoView(repo.github);
+    // Setup never pushes to a GitHub repository whose visibility it could not see.
+    if (!view.found) {
+      return [
+        storeFail(`${label} can't be read with gh`, [
+          view.error ? `gh repo view failed: ${view.error}` : "GitHub says it does not exist, or you have no access.",
+          "Check the URL and gh auth status, then run the same line again.",
+        ]),
+      ];
+    }
+  }
+  if (reason) {
+    return [storeSkip(`Private repository (${reason})`), storeSkip(`Push access (${reason})`)];
+  }
+  return [
+    view.visibility === "PUBLIC"
+      ? storeFail(`${label} is public`, [
+          `Make it private: gh repo edit ${repo.github} --visibility private --accept-visibility-change-consequences`,
+          OTHER_URL_HINT,
+        ])
+      : storeOk(`${label} is private`),
+    PUSH_PERMISSIONS.includes(view.viewerPermission)
+      ? storeOk(`You can push to ${repo.github}`)
+      : storeFail(`You can't push to ${repo.github}`, [OTHER_URL_HINT]),
+  ];
+}
+
+// What ~/.agents holds: free, empty, skills (a skills-installer folder), clone (a clone of the Upstream store with no
+// profile and no change of the user's), done (a store with a profile), changed (that clone with the user's changes),
+// or other.
+function storeFolderState(target, upstream) {
+  const stat = lstatSync(target, { throwIfNoEntry: false });
+  if (!stat) {
+    return "free";
+  }
+  if (!stat.isDirectory()) {
+    return "other";
+  }
+  const entries = readdirSync(target);
+  if (!entries.length) {
+    return "empty";
+  }
+  if (!lstatSync(join(target, ".git"), { throwIfNoEntry: false })?.isDirectory()) {
+    return !entries.includes(".git") && (entries.includes("skills") || entries.includes(".skill-lock.json")) ? "skills" : "other";
+  }
+  const top = git(["rev-parse", "--show-toplevel"], { cwd: target, allowFail: true });
+  if (!top.ok || !samePath(top.out, target)) {
+    return "other";
+  }
+  const upstreamHas = (args) => git(args, { cwd: upstream.cwd, allowFail: true }).ok;
+  const roots = git(["rev-list", "--max-parents=0", "HEAD"], { cwd: target, allowFail: true }).out.split("\n").filter(Boolean);
+  if (!roots.some((root) => upstreamHas(["cat-file", "-e", `${root}^{commit}`]))) {
+    return "other";
+  }
+  const branches = git(["for-each-ref", "--format=%(refname:short)", "refs/heads"], { cwd: target }).out.split("\n").filter(Boolean);
+  if (branches.some((branch) => branch !== CORE_BRANCH)) {
+    return "done";
+  }
+  const main = git(["rev-parse", "-q", "--verify", `refs/heads/${CORE_BRANCH}`], { cwd: target, allowFail: true }).out;
+  const inUpstream = main && upstreamHas(["cat-file", "-e", `${main}^{commit}`]) && upstreamHas(["merge-base", "--is-ancestor", main, upstream.ref]);
+  const changed = !inUpstream || currentBranch(target) !== CORE_BRANCH || isDirty(target) || operationInProgress(target);
+  return changed ? "changed" : "clone";
+}
+
+function storeFolderCheck(state, target) {
+  const name = display(target);
+  const renameAway = renameFix(target, `${target}-old`);
+  return {
+    free: () => storeOk(`${name} is free`),
+    empty: () => storeOk(`${name} is an empty folder`),
+    clone: () => storeOk(`${name} holds a clone of the Upstream store with no profile. Setup continues in it.`),
+    skills: () =>
+      storeFail(`${name} was made by the skills installer`, [
+        renameAway,
+        "Your third-party skills stop working in your agents until README Step 2 brings them over.",
+      ]),
+    changed: () =>
+      storeFail(`${name} holds the Upstream store with changes or commits of your own`, [
+        renameAway,
+        "Setup never builds on your changes. Copy what you want to keep into your profile after setup.",
+      ]),
+    other: () => storeFail(`${name} holds other files`, [renameAway]),
+  }[state]();
+}
+
+// What the Edit worktree's folder holds: free, ours (an Edit worktree of the store), leftover (one whose store was
+// deleted), or other.
+function editFolderState(edit, store) {
+  if (!lstatSync(edit, { throwIfNoEntry: false })) {
+    return "free";
+  }
+  const dotGit = join(edit, ".git");
+  if (lstatSync(dotGit, { throwIfNoEntry: false })?.isFile()) {
+    const gitdir = readFileSync(dotGit, "utf8").match(/^gitdir:\s*(.+)$/m)?.[1].trim();
+    if (gitdir) {
+      const path = resolve(edit, gitdir);
+      if (!existsSync(path)) {
+        return "leftover";
+      }
+      if (insideRoot(realpathOrSelf(join(store, ".git")), realpathOrSelf(path)) !== null) {
+        return "ours";
+      }
+    }
+  }
+  return "other";
+}
+
+function editFolderCheck(edit, store) {
+  const name = display(edit);
+  const deleteFix = WINDOWS
+    ? `Delete it: Remove-Item -Recurse -Force "${name.replace(/^~\//, "$HOME\\").split("/").join("\\")}"`
+    : `Delete it: rm -rf ${name}`;
+  return {
+    free: () => storeOk(`${name} is free`),
+    ours: () => storeOk(`${name} is this store's Edit worktree`),
+    leftover: () => storeFail(`${name} is left over from a deleted store`, [deleteFix]),
+    other: () => storeFail(`${name} holds other files`, [renameFix(edit, `${edit}-old`)]),
+  }[editFolderState(edit, store)]();
+}
+
+// Windows creates file symlinks only in Developer Mode.
+function developerModeCheck() {
+  if (!WINDOWS) {
+    return storeSkip("Developer Mode (Windows only)");
+  }
+  const dir = mkdtempSync(join(tmpdir(), "ag-link-"));
+  try {
+    writeFileSync(join(dir, "target"), "");
+    symlinkSync(join(dir, "target"), join(dir, "link"), "file");
+    return storeOk("Developer Mode is on");
+  } catch {
+    return storeFail("Developer Mode is off", ["Turn it on in Settings → System → For developers, then run the same line again."]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+// The Blockers that the profile's first sync would find, as Profile checks.
+function blockerChecks(plan, agentsFile) {
+  const { blockers } = findRealEntries(plan.targets);
+  const fail = ({ path }, more = []) =>
+    setupCheck(PROFILE_CHECK, "fail", `${display(path)} is a real ${statSync(path).isDirectory() ? "folder" : "file"}`, [
+      renameFix(path),
+      ...more,
+    ]);
+  const instructions = blockers.filter(({ kind }) => kind === "instructions");
+  const others = blockers.filter(({ kind }) => kind !== "instructions");
+  return [
+    ...(instructions.length
+      ? instructions.map((blocker) => fail(blocker, [`Then move the text you want to keep into ${agentsFile}.`]))
+      : [setupCheck(PROFILE_CHECK, "ok", "No real AGENTS.md or CLAUDE.md in the agent homes")]),
+    ...(others.length ? others.map((blocker) => fail(blocker)) : [setupCheck(PROFILE_CHECK, "ok", "No other Blockers")]),
+  ];
+}
+
+function writeProfileSkeleton(profileDir, { parent, clean, localFiles, migrationLevel }) {
+  mkdirSync(profileDir, { recursive: true });
+  writeFileSync(join(profileDir, "profile.yaml"), serializeProfileYaml({ parent, clean, localFiles, migrationLevel }));
+  for (const kind of KINDS) {
+    const kindDir = join(profileDir, "artifacts", `${kind}-profile-me`);
+    mkdirSync(kindDir, { recursive: true });
+    const files = kind === "instructions" && !clean && parent === CORE_BRANCH ? DEFAULT_INSTRUCTIONS : { ".gitkeep": "" };
+    for (const [file, content] of Object.entries(files)) {
+      writeFileSync(join(kindDir, file), content);
+    }
+  }
+}
+
+// The Profile checks of a profile that does not exist yet. It is planned in a temporary worktree of its parent,
+// so the Blockers are exactly the ones its first sync would find. The worktree is removed again.
+function profileChecks({ name, parent, clean, ownsCore, agentsFile }) {
+  const dir = mkdtempSync(join(tmpdir(), "ag-precheck-"));
+  const root = join(dir, "store");
+  try {
+    git(["worktree", "add", "-q", "--detach", root, parent]);
+    writeProfileSkeleton(join(root, "profiles", name), { parent, clean, localFiles: [], migrationLevel: 0 });
+    git(["add", "-A", "profiles"], { cwd: root });
+    planRoot = root;
+    gitPaths = null;
+    const plan = syncPlan(name, { quiet: true, ownsCore });
+    return blockerChecks(plan, agentsFile ?? agentsFileInForce(plan, name));
+  } finally {
+    planRoot = STORE_ROOT;
+    gitPaths = null;
+    git(["worktree", "remove", "--force", root], { allowFail: true });
+    rmSync(dir, { recursive: true, force: true });
+    git(["worktree", "prune"], { allowFail: true });
+  }
+}
+
+// Setup clones that an earlier run left, for example when Node.js was missing after the clone.
+function removeOldSetupClones(dir) {
+  for (const name of existsSync(dir) ? readdirSync(dir) : []) {
+    const path = join(dir, name);
+    if (SETUP_CLONE.test(name) && !samePath(path, STORE_ROOT) && lstatSync(path).isDirectory()) {
+      rmSync(path, { recursive: true, force: true });
+      log("removed", `${display(path)}, a Setup clone that an earlier run left`);
+    }
+  }
+}
+
 
 const LAUNCHER_DIR = join(homedir(), ".local", "bin");
 const SYNC_TOOL = "ag.mjs";
@@ -2855,31 +3352,73 @@ function pathHint() {
   return `Add this line to ${file}, then open a new terminal:\n  ${exportLine}`;
 }
 
-// Turns a fresh clone of the Upstream store into the user's own store. Safe to rerun after a failure.
+// Turns a clone of the Upstream store into the user's own store. Run from a Setup clone, it moves that clone to
+// ~/.agents once its Pre-check passes, and deletes it when the Pre-check fails. Safe to run again.
 function runInit(args) {
   const [url, ...extra] = args;
   if (extra.length || url?.startsWith("--")) {
     throw new Error("Usage: ag init [<url>]");
   }
-  const strayBranch = git(["for-each-ref", "--format=%(refname:short)", "refs/heads"]).out
-    .split("\n")
-    .find((branch) => branch && branch !== CORE_BRANCH);
-  if (currentBranch() !== CORE_BRANCH || strayBranch) {
-    throw new Error(`ag init sets up a fresh clone that has only ${CORE_BRANCH}. ${display(STORE_ROOT)} already has profiles.`);
-  }
-  assertCheckoutsReady();
+  const setupClone = SETUP_CLONE.test(basename(STORE_ROOT));
+  const target = setupClone ? join(dirname(STORE_ROOT), ".agents") : STORE_ROOT;
+  const dropSetupClone = () => setupClone && rmSync(STORE_ROOT, { recursive: true, force: true });
+  removeOldSetupClones(dirname(target));
 
-  if (!hasRemote(UPSTREAM)) {
-    if (!hasOrigin()) {
-      throw new Error("no origin remote. Clone the Upstream store first: git clone <upstream-url> ~/.agents");
+  const upstream = upstreamOf(setupClone);
+  const folder = storeFolderState(target, upstream);
+  if (folder === "done") {
+    dropSetupClone();
+    console.log(`ag init: setup is done. ${display(target)} is your store.`);
+    return;
+  }
+
+  // A rerun without a URL keeps the repository that an earlier run made origin, so the store never moves by accident.
+  const repoUrl = url ?? (folder === "clone" && rawRemoteUrl(UPSTREAM, target) ? rawRemoteUrl("origin", target) : null);
+  const gh = ghStatus();
+  const repository = repositoryChecks({ url: repoUrl, gh, name: basename(target), upstream });
+  const checks = [
+    gitCheck(),
+    nodeCheck(),
+    ghCheck(gh),
+    ...repository.checks,
+    storeFolderCheck(folder, target),
+    editFolderCheck(`${target}-edit`, target),
+    developerModeCheck(),
+    ...profileChecks({
+      name: "first-profile",
+      parent: CORE_BRANCH,
+      clean: false,
+      ownsCore: false,
+      agentsFile: "your first profile's AGENTS.md (README Step 2)",
+    }),
+  ];
+  const failures = printPreCheck(checks, "first profile");
+  if (failures) {
+    dropSetupClone();
+    throw new Error(`The Pre-check found ${failures} problem${failures === 1 ? "" : "s"}. Fix each one as shown above, then run the same line again.`);
+  }
+
+  if (setupClone) {
+    if (folder === "clone") {
+      dropSetupClone();
+    } else {
+      if (folder === "empty") {
+        rmdirSync(target);
+      }
+      renameSync(STORE_ROOT, target);
     }
-    const target = url ?? createRepoWithGh();
+    setStoreRoot(realpathOrSelf(target));
+  }
+
+  const ownRepository = () => (repository.create ? createRepoWithGh() : repository.url);
+  if (!hasRemote(UPSTREAM)) {
+    const own = ownRepository();
     git(["remote", "rename", "origin", UPSTREAM]);
-    git(["remote", "add", "origin", target]);
+    git(["remote", "add", "origin", own]);
   } else if (url) {
     git(["remote", hasOrigin() ? "set-url" : "add", "origin", url]);
   } else if (!hasOrigin()) {
-    git(["remote", "add", "origin", createRepoWithGh()]);
+    git(["remote", "add", "origin", ownRepository()]);
   }
   remoteBranches = null;
   git(["branch", "--unset-upstream", CORE_BRANCH], { allowFail: true });

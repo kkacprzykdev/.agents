@@ -22,6 +22,7 @@ const CORE_FILES = [
   "sync/bin/ag.mjs",
   "sync/migrations",
   "sync/runtimes.yaml",
+  "sync/.nvmrc",
   ".githooks/pre-push",
   ".githooks/pre-commit",
   ".gitattributes",
@@ -52,6 +53,36 @@ function recorder(name) {
 appendFileSync(new URL("./${name}.calls", import.meta.url), JSON.stringify({ args: process.argv.slice(2), cwd: process.cwd() }) + "\\n");
 `;
 }
+
+const FAKE_GH = `import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { join } from "node:path";
+const file = new URL("./gh-state.json", import.meta.url);
+const state = JSON.parse(readFileSync(file, "utf8"));
+const args = process.argv.slice(2);
+appendFileSync(new URL("./gh.calls", import.meta.url), JSON.stringify({ args }) + "\\n");
+const [a, b, c] = args;
+if (a === "--version") process.exit(0);
+if (!state.login) process.exit(1);
+if (a === "auth" && b === "status") process.exit(0);
+if (a === "api" && b === "user") { console.log(state.login); process.exit(0); }
+const full = (name) => (name.includes("/") ? name : state.login + "/" + name);
+if (a === "repo" && b === "view") {
+  const repo = state.repos[full(c)];
+  if (!repo) { console.error("GraphQL: Could not resolve to a Repository with the name '" + full(c) + "'."); process.exit(1); }
+  console.log(JSON.stringify({ url: repo.path, visibility: repo.visibility ?? "PRIVATE", viewerPermission: repo.permission ?? "ADMIN" }));
+  process.exit(0);
+}
+if (a === "repo" && b === "create") {
+  const path = join(state.base, "created.git");
+  spawnSync("git", ["init", "-q", "--bare", "-b", "main", path]);
+  state.repos[full(c)] = { path };
+  writeFileSync(file, JSON.stringify(state));
+  console.log(path);
+  process.exit(0);
+}
+process.exit(1);
+`;
 
 function writeFile(root, rel, content) {
   const path = join(root, rel);
@@ -215,6 +246,15 @@ export function createWorld({ agSource, runtimesSource } = {}) {
       run("git", ["--git-dir", origin, "rev-parse", "--verify", "-q", `refs/heads/${branch}`], base)
         .status === 0,
     stub: (name, source) => writeStub(bin, name, source),
+    // A gh that is signed in as login, or signed out without one. repos maps owner/name to a repository:
+    // { path, visibility, permission }. gh repo create makes a bare repository and adds it to the map.
+    fakeGh: ({ login = null, repos = {} } = {}) => {
+      writeFileSync(join(bin, "gh-state.json"), JSON.stringify({ login, repos, base }));
+      writeStub(bin, "gh", FAKE_GH);
+    },
+    // Runs an ag.mjs that is not the store's, such as the one in a Setup clone.
+    agFrom: (script, args, { cwd = first.home, env: extra = {} } = {}) =>
+      run(process.execPath, [script, ...args], cwd, { ...first.env, ...extra }),
     record: (name) => writeStub(bin, name, recorder(name)),
     calls: (name) => {
       const file = join(bin, `${name}.calls`);

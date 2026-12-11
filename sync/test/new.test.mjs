@@ -77,11 +77,14 @@ test("ag new refuses before creating anything when a real global instruction fil
 
   const output = fails(world.ag(["new", "default"]));
 
-  assert.match(output, /These real global instruction files would block ag sync, so ag new changed nothing:/);
-  assert.match(output, /  ~\/\.claude\/CLAUDE\.md\n  ~\/\.codex\/AGENTS\.md\n/);
+  assert.match(output, /Pre-check: 2 problems\. Nothing was changed\./);
+  assert.match(
+    output,
+    /Profile checks \(profile default\)\n  fail  ~\/\.claude\/CLAUDE\.md is a real file\n        Rename it: mv ~\/\.claude\/CLAUDE\.md ~\/\.claude\/CLAUDE\.md\.old\n        Then move the text you want to keep into profiles\/default\/artifacts\/instructions-profile-me\/AGENTS\.md\.\n  fail  ~\/\.codex\/AGENTS\.md is a real file\n/,
+  );
   assert.doesNotMatch(output, /\.cursor/);
   assert.doesNotMatch(output, /\.codex\/CLAUDE\.md/);
-  assert.match(output, /Rename each one, for example to CLAUDE\.md\.old\./);
+  assert.match(output, /error: The Pre-check found 2 problems, so ag new changed nothing\./);
   assert.equal(world.git(world.store, "branch", "--list", "default"), "");
   assert.equal(world.git(world.store, "branch", "--show-current"), "main");
   assert.equal(world.exists("profiles"), false);
@@ -117,9 +120,22 @@ test("ag new from a parent refuses when the Lineage has an instruction file that
 
   assert.match(
     fails(world.ag(["new", "child", "--from", "default"])),
-    /would block ag sync, so ag new changed nothing:\n  ~\/\.claude\/CLAUDE\.md\n/,
+    /  fail  ~\/\.claude\/CLAUDE\.md is a real file\n/,
   );
   assert.equal(world.git(world.store, "branch", "--list", "child"), "");
+});
+
+test("ag new reports a Blocker of the new profile's Lineage before it commits", () => {
+  createDefault(world);
+  rmSync(join(world.home, ".cursor/rules/default-rule.mdc"));
+  writeFileSync(join(world.home, ".cursor/rules/default-rule.mdc"), "mine\n");
+
+  const output = fails(world.ag(["new", "child", "--from", "default"]));
+
+  assert.match(output, /  ok    No real AGENTS\.md or CLAUDE\.md in the agent homes\n  fail  ~\/\.cursor\/rules\/default-rule\.mdc is a real file\n/);
+  assert.equal(world.git(world.store, "branch", "--list", "child"), "");
+  assert.equal(world.originHasBranch("child"), false);
+  assert.equal(world.git(world.store, "worktree", "list", "--porcelain").match(/^worktree /gm).length, 2);
 });
 
 test("ag new refuses before creating anything when the Edit worktree has changes", () => {
