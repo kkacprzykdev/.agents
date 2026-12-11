@@ -108,7 +108,6 @@ test("the Pre-check tells a missing gh from a signed-out one", () => {
     / {2}fail {2}GitHub CLI is not installed\n {8}Install it from https:\/\/cli\.github\.com\/, then run gh auth login\.\n {8}Then run the same line again\.\n/,
   );
   assert.match(missing, / {2}skip {2}GitHub repository \(needs the GitHub CLI\)\n/);
-  // A URL picks another repository. It doesn't stand in for gh.
   assert.match(fails(paste([world.bareRepo("mine")])), / {2}fail {2}GitHub CLI is not installed\n/);
 
   world.fakeGh({ login: null });
@@ -120,8 +119,6 @@ test("the Pre-check tells a missing gh from a signed-out one", () => {
 });
 
 test("without a URL, setup creates a private .agents repository when the account has none", () => {
-  world.fakeGh({ login: "alex" });
-
   const output = ok(paste());
 
   assert.match(output, / {2}ok {4}GitHub repository alex\/\.agents does not exist yet\. ag init creates it as a private repository\.\n/);
@@ -259,6 +256,26 @@ test("the Upstream store is never used as the user's repository, even though it 
   world.fakeGh({ login: "owner", repos: { "owner/.agents": { path: world.origin } } });
   assert.match(fails(paste()), / {2}fail {2}GitHub repository owner\/\.agents is the Upstream store/);
   assert.equal(world.git(world.base, "--git-dir", world.origin, "for-each-ref", "--format=%(refname)", "refs/heads"), "refs/heads/main");
+});
+
+test("a GitHub URL that gh can't read is reported, and a URL on another host skips the gh checks", () => {
+  const base = world.base.replaceAll("\\", "/");
+  world.bareRepo("mine");
+  // git reaches both URLs in the fake world, while gh knows neither repository.
+  const env = {
+    GIT_CONFIG_COUNT: "2",
+    GIT_CONFIG_KEY_0: `url.${base}/.insteadOf`,
+    GIT_CONFIG_VALUE_0: "https://github.com/alex/",
+    GIT_CONFIG_KEY_1: `url.${base}/.insteadOf`,
+    GIT_CONFIG_VALUE_1: "https://gitlab.com/alex/",
+  };
+
+  const github = fails(paste(["https://github.com/alex/mine.git"], { env }));
+  assert.match(github, / {2}fail {2}GitHub repository alex\/mine can't be read with gh\n {8}GitHub says it does not exist, or you have no access\.\n/);
+  assert.equal(existsSync(world.store), false);
+
+  const other = ok(paste(["https://gitlab.com/alex/mine.git"], { env }));
+  assert.match(other, / {2}skip {2}Private repository \(not a GitHub repository\)\n/);
 });
 
 test("a URL that can't be reached is reported", () => {

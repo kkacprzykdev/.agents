@@ -2708,9 +2708,11 @@ function ghRepoView(repo) {
   return /could not resolve to a repository|not found|404/i.test(error) ? { found: false } : { error: error || `exit ${result.status}` };
 }
 
+// gh checks github.com only, so a repository on another host has no GitHub name.
 function githubName(url) {
   try {
-    return githubRepo(url).name;
+    const { host, name } = githubRepo(url);
+    return host === "github.com" ? name : null;
   } catch {
     return null;
   }
@@ -2860,7 +2862,15 @@ function accessChecks(repo, gh, label) {
   let view = repo.view;
   if (!reason && !view) {
     view = ghRepoView(repo.github);
-    reason = view.found ? null : "gh could not read it";
+    // Setup never pushes to a GitHub repository whose visibility it could not see.
+    if (!view.found) {
+      return [
+        storeFail(`${label} can't be read with gh`, [
+          view.error ? `gh repo view failed: ${view.error}` : "GitHub says it does not exist, or you have no access.",
+          "Check the URL and gh auth status, then run the same line again.",
+        ]),
+      ];
+    }
   }
   if (reason) {
     return [storeSkip(`Private repository (${reason})`), storeSkip(`Push access (${reason})`)];

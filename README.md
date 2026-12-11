@@ -12,7 +12,7 @@ Many people use several coding agents, because they have different subscriptions
 - Bring your files from Cursor, Claude, or Codex as they are. Each one reaches all three coding agents.
 - Get the same setup on every computer. See [Set it up on another computer](#already-have-a-store).
 - Use any coding agent. A new one is one entry in `sync/runtimes.yaml`.
-- Run it on macOS, Linux, or Windows. You need git, Node.js, and the GitHub CLI.
+- Run it on macOS, Linux, or Windows. You need git and Node.js, plus the GitHub CLI to set it up.
 
 ### Yours to keep
 
@@ -42,7 +42,7 @@ This store does one job: your global setup, in profiles, on all your computers, 
 - **Third-party skills too.** Install a skill pack globally with `ag skills add <url>`. It lands in your Active profile, is committed and pushed, and every coding agent gets it, the same as your own skills.
 - **Profiles on git branches.** One profile can build on another, for example `work` on `personal`. Switch with `ag use <profile>`.
 - **Your own git repository.** Private or public, with full history. Get the same setup on another computer with one clone.
-- **No app to run.** `ag` is one command for you and your agent. It needs only git and Node.js.
+- **No app to run.** `ag` is one command for you and your agent. It needs git and Node.js, plus the GitHub CLI for setup.
 
 ## Current coverage
 
@@ -90,7 +90,7 @@ $d = "$HOME\.agents-setup.$(Get-Random)"; git clone https://github.com/kkacprzyk
 
 The line names your first profile `personal`. To choose another name, change `personal` at its end before you run it. The name becomes a branch name, so use letters, digits, dots, dashes, or underscores.
 
-To use a repository with another name, add its URL after `init`, for example `init https://github.com/<you>/my-store`. It must be empty and private.
+To use a repository with another name, add its URL after `init`, for example `init https://github.com/<you>/my-store`. It must be private, and empty or holding only a setup that stopped partway.
 
 <details>
 <summary>What these commands do</summary>
@@ -271,7 +271,7 @@ When both checkouts have changes, both blocks are printed, `~/.agents` first. A 
 
 **`ag init [<url>]`** turns a clone of the Upstream store into your own store. It runs a Pre-check first and changes nothing when any check fails. When it runs from a Setup clone, a folder named `.agents-setup.*` next to `~/.agents`, it deletes that clone on a failure. When every check passes, it renames the clone to `~/.agents`. When `~/.agents` already holds a clone of the same Upstream store, with no profile and no changes of yours, it deletes the Setup clone and continues in `~/.agents`. It also removes Setup clones that earlier runs left. In a store that already has a profile, it prints `setup is done` and exits with success.
 
-Your repository is `<url>` when you pass one. Without a URL, it is the repository `origin` already points to, when an earlier run set it. Otherwise it is `.agents` on the account `gh` is signed in to. When that repository does not exist, `ag init` creates it with `gh repo create .agents --private`. It reuses an empty repository, and one that holds only an interrupted setup: `main` at an Upstream store commit, plus profile branches that each hold only `ag new`'s first commit. It reports a repository that is already a store, with the link to "Already have a store?", your store URL, and its profile names. It also reports the Upstream store itself, a repository with unrelated history, and one it can't reach. It reports a public repository and one you can't push to. `ag init` needs `gh` signed in on every run, with or without a URL. For a repository that is not on GitHub, the public and push checks show `skip`.
+Your repository is `<url>` when you pass one. Without a URL, it is the repository `origin` already points to, when an earlier run set it. Otherwise it is `.agents` on the account `gh` is signed in to. When that repository does not exist, `ag init` creates it with `gh repo create .agents --private`. It reuses an empty repository, and one that holds only an interrupted setup: `main` at an Upstream store commit, plus profile branches that each hold only `ag new`'s first commit. It reports a repository that is already a store, with the link to "Already have a store?", your store URL, and its profile names. It also reports the Upstream store itself, a repository with unrelated history, and one it can't reach. It reports a public repository and one you can't push to. Until setup is done, `ag init` needs `gh` signed in, with or without a URL. For a repository that is not on GitHub, the public and push checks show `skip`.
 
 Then it renames `origin` to `upstream` and adds your repository as `origin`. A URL passed on a rerun replaces `origin`. It pushes `main` to `origin`, sets `core.hooksPath=.githooks`, and writes the Launcher, as every command that syncs does (see below). Each of these steps does nothing when it is already done.
 
