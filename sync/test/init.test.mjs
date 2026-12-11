@@ -40,20 +40,7 @@ test("ag init with a URL takes Core from upstream and pushes to the user's own o
 });
 
 test("ag init without a URL creates a private repository with gh", () => {
-  world.stub(
-    "gh",
-    `import { appendFileSync } from "node:fs";
-import { spawnSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
-const args = process.argv.slice(2);
-appendFileSync(new URL("./gh.calls", import.meta.url), JSON.stringify({ args }) + "\\n");
-if (args[0] === "repo" && args[1] === "create") {
-  const path = fileURLToPath(new URL("../created.git", import.meta.url));
-  spawnSync("git", ["init", "-q", "--bare", "-b", "main", path]);
-  console.log(path);
-}
-`,
-  );
+  world.fakeGh({ login: "alex" });
 
   ok(world.ag(["init"]));
 
@@ -70,21 +57,19 @@ test("ag init without a URL or gh explains how to pass a URL and changes nothing
 test("ag init can be rerun with the right URL after a wrong one", () => {
   const mine = world.bareRepo("mine");
 
-  assert.match(
-    fails(world.ag(["init", join(world.base, "missing.git")])),
-    /Run ag init <url> again with the right URL/,
-  );
+  assert.match(fails(world.ag(["init", join(world.base, "missing.git")])), /missing\.git can't be reached/);
   ok(world.ag(["init", mine]));
 
   assert.equal(remote("upstream"), world.origin);
   assert.equal(remote("origin"), mine);
 });
 
-test("ag init refuses a store that already has profiles", () => {
+test("ag init in a store that has profiles says setup is done and changes nothing", () => {
   createDefault(world);
 
-  assert.match(fails(world.ag(["init", world.bareRepo("mine")])), /fresh clone/);
+  assert.match(ok(world.ag(["init", world.bareRepo("mine")])), /ag init: setup is done\. ~\/\.agents is your store\./);
   assert.equal(remote("origin"), world.origin);
+  assert.equal(world.tryGit(world.store, "remote", "get-url", "upstream").status === 0, false);
 });
 
 test("ag update fast-forwards upstream main, pushes it to origin, and brings it down to profiles", () => {

@@ -68,34 +68,42 @@ You write your files in a profile. Core stays read-only, so an update from this 
 
 ### Before you start
 
-- You need git and Node.js.
-- **Windows:** turn on Developer Mode in Settings → System → For developers. `ag sync` links artifacts with symlinks, and Windows creates file symlinks only in Developer Mode. Without it, `ag sync` stops before it changes anything and asks you to turn it on.
-- **Highly recommended:** the [GitHub CLI](https://cli.github.com/), signed in with `gh auth login`. With it, `ag init` creates a private repository named `.agents` on your GitHub account. Without it, create an empty repository yourself, with no README or license, and pass its URL to `ag init`.
+- You need git and Node.js 22 or newer.
+- **Windows:** turn on Developer Mode in Settings → System → For developers. `ag sync` links artifacts with symlinks, and Windows creates file symlinks only in Developer Mode.
+- **Highly recommended:** the [GitHub CLI](https://cli.github.com/), signed in with `gh auth login`. With it, `ag init` creates a private repository named `.agents` on your GitHub account, or uses the one you already have when it is empty. Without it, create an empty private repository yourself, with no README or license, and pass its URL to `ag init`.
 
-If you already have a `~/.agents` folder, rename it by hand first, for example to `~/.agents-old`. The skills installer creates that folder, so you may have one already. The store must live in `~/.agents`, and the clone stops when the folder exists. The same applies to `~/.agents-edit`, which `ag` uses as its Edit worktree.
-
-Rename your global `AGENTS.md` and `CLAUDE.md` files too, in the folder of every coding agent you use, for example `~/.claude/CLAUDE.md` to `~/.claude/CLAUDE.md.old`. Your first profile gets its own `AGENTS.md` and `CLAUDE.md`, and `ag new` stops when a real file has one of those names. Step 2 brings the old text over.
+You don't need to clear anything by hand first. Before it creates anything, setup runs a Pre-check. It lists everything in the way, such as an existing `~/.agents` folder from the skills installer or a real `~/.claude/CLAUDE.md`, with the command that fixes each one.
 
 ### Step 1: Create your store
 
 **macOS and Linux** (Terminal):
 
 ```bash
-git clone https://github.com/kkacprzykdev/.agents ~/.agents && node ~/.agents/sync/bin/ag.mjs init
-node ~/.agents/sync/bin/ag.mjs new <name>
+d=$(mktemp -d "$HOME/.agents-setup.XXXXXX") && git clone https://github.com/kkacprzykdev/.agents "$d" && node "$d/sync/bin/ag.mjs" init && node ~/.agents/sync/bin/ag.mjs new personal
 ```
 
 **Windows** (PowerShell):
 
 ```powershell
-git clone https://github.com/kkacprzykdev/.agents "$HOME\.agents"; node "$HOME\.agents\sync\bin\ag.mjs" init
-node "$HOME\.agents\sync\bin\ag.mjs" new <name>
+$d = "$HOME\.agents-setup.$(Get-Random)"; git clone https://github.com/kkacprzykdev/.agents $d; if ($?) { node "$d\sync\bin\ag.mjs" init }; if ($?) { node "$HOME\.agents\sync\bin\ag.mjs" new personal }
 ```
+
+The line names your first profile `personal`. To choose another name, change `personal` at its end before you run it. The name becomes a branch name, so use letters, digits, dots, dashes, or underscores.
+
+Without the GitHub CLI, add your empty repository's URL after `init`, for example `init https://github.com/<you>/.agents`.
 
 <details>
 <summary>What these commands do</summary>
 
-`ag init` renames the clone's `origin` remote to `upstream` and adds your own repository as `origin`. Then it pushes `main` there, turns on the git hooks, and writes the `ag` Launcher: `~/.local/bin/ag` on macOS and Linux, and `ag.cmd` plus an `ag` shell script for Git Bash in `%USERPROFILE%\.local\bin` on Windows. The Launcher runs `~/.agents/sync/bin/ag.mjs` with whichever `node` comes first on `PATH`, so `ag` keeps working after you switch Node versions. When a step fails, fix the cause and run `ag init` again.
+The line clones this repository into a new temporary folder next to `~/.agents`, named `~/.agents-setup.<random>`, and runs `ag init` from it.
+
+`ag init` first runs the Pre-check. It checks git and Node.js, the GitHub CLI or your URL, your repository, `~/.agents`, `~/.agents-edit`, and Developer Mode on Windows. These are the Store checks. It also checks the agent homes for real files that would block your first profile's links. These are the Profile checks. Each line says `ok`, `fail`, or `skip`, and a `fail` has its fix under it. When any check fails, `ag init` deletes the temporary folder, changes nothing, and stops, so `ag new` does not run. Fix what it lists, then paste the same line again.
+
+When every check passes, `ag init` renames the temporary folder to `~/.agents`. It renames the clone's `origin` remote to `upstream` and adds your own repository as `origin`. Then it pushes `main` there, turns on the git hooks, and writes the `ag` Launcher: `~/.local/bin/ag` on macOS and Linux, and `ag.cmd` plus an `ag` shell script for Git Bash in `%USERPROFILE%\.local\bin` on Windows. The Launcher runs `~/.agents/sync/bin/ag.mjs` with whichever `node` comes first on `PATH`, so `ag` keeps working after you switch Node versions.
+
+`ag new personal` runs its own Pre-check for the profile, then creates it and links its artifacts into your agents. `ag update` keeps bringing Core changes from `upstream` down to it. Add `--protect` to `ag new` to keep the profile on this computer only.
+
+**Running the line again** is safe. Setup keeps no state file. A step that already ran is skipped or done again. A setup that stopped partway finishes, and a finished one says `setup is done`, then `Profile personal is set up`. A temporary folder that an earlier run left is removed. Setup never moves or renames your files: it only tells you how.
 
 The first terminal runs everything through `node`, because the Launcher's folder may not be on `PATH` yet:
 
@@ -106,14 +114,7 @@ Plain `ag` works in a new terminal after that. A GUI app or an agent shell that 
 
 `ag` warns about every folder on `PATH` that holds an old `npm link` of `ag`, or another link to this store's `ag`. To remove it, run `npm rm -g ag` with that folder's `node` version, then delete the files the warning names. The package has no `bin` entry, so `npm rm -g ag` leaves the `ag` link, and on Windows its shims. It also warns when another tool named `ag`, such as The Silver Searcher, comes before the Launcher on `PATH`. It never deletes either.
 
-`ag new <name>` creates your first profile and links its artifacts into your agents. `ag update` keeps bringing Core changes from `upstream` down to it. Add `--protect` to `ag new` to keep the profile on this computer only.
-
 </details>
-
-Replace these placeholders:
-
-- `<name>` is the name of your first profile, for example `personal`. It becomes a branch name, so use letters, digits, dots, dashes, or underscores.
-- Without the GitHub CLI, add your empty repository's URL after `init`, for example `init https://github.com/<you>/.agents`.
 
 ### Step 2: Bring over what you had before
 
@@ -133,7 +134,7 @@ Then commit in `~/.agents`, run `ag push`, and run `ag sync`.
 <details>
 <summary>Set it up on another computer</summary>
 
-Do this on each extra computer. Rename an existing `~/.agents` folder and the global `AGENTS.md` and `CLAUDE.md` files there first, as above. Then merge the text you want to keep into your profile's `AGENTS.md`, as in Step 2.
+Do this on each extra computer. The store must live in `~/.agents`, so first rename an existing `~/.agents` folder, for example to `~/.agents-old`, and an existing `~/.agents-edit` folder. Also rename the global `AGENTS.md` and `CLAUDE.md` files in the folder of every coding agent you use, for example `~/.claude/CLAUDE.md` to `~/.claude/CLAUDE.md.old`. Then merge the text you want to keep into your profile's `AGENTS.md`, as in Step 2.
 
 **macOS and Linux:**
 
@@ -168,7 +169,7 @@ Replace these placeholders:
 - `<your-store-url>` is the URL of your own repository, not this one.
 - `<profile>` is the profile to use on this computer.
 
-Git does not clone remotes, so the second line adds this repository as `upstream` again. `ag update` then merges Core updates on this computer too.
+Git does not clone remotes, so the second line adds this repository as `upstream` again. `ag update` then merges Core updates on this computer too. If your store is the Upstream store itself, skip the `remote add upstream` line.
 
 `ag use` switches to the profile, syncs, and writes the Launcher, as `ag init` does on the first computer. On macOS and Linux, add the `PATH` line it prints, if any, before you open the new terminal.
 
@@ -239,9 +240,9 @@ A profile's own `README.md` lists any extra tools it needs.
 
 ```bash
 ag help                               # list commands
-ag init [<url>]                       # turn a fresh clone into your own store: upstream for Core, origin for your pushes, and the Launcher
+ag init [<url>]                       # after a Pre-check, turn a clone of the Upstream store into your own store: upstream for Core, origin for your pushes, and the Launcher
 ag new <name> [--from <parent>] [--protect] [--clean]
-                                      # create a profile from main or a parent profile; --clean creates a clean profile from main
+                                      # after a Pre-check, create a profile from main or a parent profile, or finish the Active one; --clean creates a clean profile from main
 ag use <profile>                      # switch ~/.agents to the profile's branch, then sync with that branch's ag
 ag sync [--dry-run]                   # rebuild the Derived files, recreate the symlinks in every coding agent for the Active profile's Lineage, and remove old ones
 ag status                             # whether Core is read-only, Active profile, Lineage, Migration levels, Edit worktree, protection, Launcher, stale symlinks and Derived files
@@ -268,9 +269,13 @@ error: ~/.agents-edit has uncommitted changes (listed above). Commit or discard 
 
 When both checkouts have changes, both blocks are printed, `~/.agents` first. A checkout in the middle of a merge, rebase, cherry-pick, or revert is refused with `error: <checkout> has a merge in progress. Finish or abort it first.` Those commands and `ag push` also refuse when the clone has no `origin` remote: `error: no origin remote. Add it with: git remote add origin <url>`.
 
-**`ag init [<url>]`** sets up a fresh clone, one that has only `main` checked out. It refuses in a store that already has profiles. It renames `origin` to `upstream` and adds `<url>` as `origin`. Without a URL, it creates a private repository with `gh repo create .agents --private`, and refuses with a hint to pass a URL when `gh` is missing or not signed in. Then it pushes `main` to `origin`, sets `core.hooksPath=.githooks`, and writes the Launcher, as every command that syncs does (see below). When the push fails, run `ag init <url>` again with the right URL: it keeps `upstream` and replaces `origin`.
+**`ag init [<url>]`** turns a clone of the Upstream store into your own store. It runs a Pre-check first and changes nothing when any check fails. When it runs from a Setup clone, a folder named `.agents-setup.*` next to `~/.agents`, it deletes that clone on a failure. When every check passes, it renames the clone to `~/.agents`. When `~/.agents` already holds a clone of the same Upstream store, with no profile and no changes of yours, it deletes the Setup clone and continues in `~/.agents`. It also removes Setup clones that earlier runs left. In a store that already has a profile, it prints `setup is done` and exits with success.
 
-**`ag new <name>`** refuses when a checkout is not ready (see above), the name is taken, or the parent branch is missing. It also refuses when a real `AGENTS.md` or `CLAUDE.md` in an agent home has the name of an instruction file that the new profile's Lineage links. It lists those files, says to rename them, and creates nothing. Otherwise it creates the branch from `main`, or from the parent given with `--from`. It writes the profile skeleton: `profile.yaml` and the five `artifacts/<kind>-profile-me/` folders. `profile.yaml` gets the Core migration level of the checkout that holds the running `ag`, read before the switch, as `migration-level` when it is above 0. In a Root profile that is not clean, the instructions folder gets an empty `AGENTS.md` and a `CLAUDE.md` that holds `@~/.claude/AGENTS.md`. It writes `profiles/.env.active`, commits, runs `ag protect` when you pass `--protect`, and pushes with `ag push`. Then it creates the Edit worktree as `ag use` does, without its sync, and runs `ag update`. That update merges `main` into the Lineage, runs any pending Profile migrations, and syncs, so it also fixes a Migration level that differs from the branch's Core. When it stops, `ag sync`'s level check applies: a profile below the level is refused, one above it gets a warning.
+Your repository is `<url>` when you pass one. Without a URL, it is the repository `origin` already points to, when an earlier run set it. Otherwise it is `.agents` on the account `gh` is signed in to. When that repository does not exist, `ag init` creates it with `gh repo create .agents --private`. It reuses an empty repository, and one that holds only an interrupted setup: `main` at an Upstream store commit, plus profile branches that each hold only `ag new`'s first commit. It reports a repository that is already a store, with the link to "Already have a store?", your store URL, and its profile names. It also reports the Upstream store itself, a repository with unrelated history, and one it can't reach. With `gh`, it reports a public repository and one you can't push to. Without `gh`, those two checks show `skip`.
+
+Then it renames `origin` to `upstream` and adds your repository as `origin`. A URL passed on a rerun replaces `origin`. It pushes `main` to `origin`, sets `core.hooksPath=.githooks`, and writes the Launcher, as every command that syncs does (see below). Each of these steps does nothing when it is already done.
+
+**`ag new <name>`** refuses when a checkout is not ready (see above) or the parent branch is missing. When `<name>` is the Active profile, it finishes the steps an earlier run did not: it pushes the branch, creates the Edit worktree, runs `ag update`, and prints `Profile <name> is set up`. It ignores the other arguments then, so `--protect` does not protect a profile that already exists. When a branch `<name>` exists, locally or on `origin`, and holds only `ag new`'s own first commit, an interrupted run left it: `ag new` removes it in both places and creates it again. Any other existing branch is refused with `Profile <name> exists. Switch to it with ag use <name>.` Before it creates anything, `ag new` runs a Pre-check: `~/.agents-edit`, Developer Mode on Windows, and the Profile checks. The Profile checks plan the new profile in a temporary worktree of its parent and list every real file or folder in an agent home that would block its links, the global `AGENTS.md` and `CLAUDE.md` among them. When a check fails, it creates nothing. Otherwise it creates the branch from `main`, or from the parent given with `--from`. It writes the profile skeleton: `profile.yaml` and the five `artifacts/<kind>-profile-me/` folders. `profile.yaml` gets the Core migration level of the checkout that holds the running `ag`, read before the switch, as `migration-level` when it is above 0. In a Root profile that is not clean, the instructions folder gets an empty `AGENTS.md` and a `CLAUDE.md` that holds `@~/.claude/AGENTS.md`. It writes `profiles/.env.active`, commits, runs `ag protect` when you pass `--protect`, and pushes with `ag push`. Then it creates the Edit worktree as `ag use` does, without its sync, and runs `ag update`. That update merges `main` into the Lineage, runs any pending Profile migrations, and syncs, so it also fixes a Migration level that differs from the branch's Core. When it stops, `ag sync`'s level check applies: a profile below the level is refused, one above it gets a warning.
 
 With `--clean`, `ag new` creates a clean profile from `main`. Its `profile.yaml` has `clean: true`. A clean profile links no store artifacts, so one created from `main` links nothing into any coding agent. Use it for benchmarks and simple tests. `--clean` with `--from` is refused. `ag setup` in a clean profile prints that it needs no setup.
 
@@ -442,7 +447,7 @@ Add a kind to a coding agent only after its format and behavior have been verifi
 cd ~/.agents/sync && npm test
 ```
 
-The suite builds throwaway stores with a local `origin` and a fake home directory. Stubs stand in for `npm`, `npx`, `gh`, and `powershell`, so a test never installs packages, creates repositories, or changes the user `PATH`. A layout test also reads this repository's own `artifacts/` folder. It fails on an entry that is not a `<kind>-store-me` or `<kind>-core-me` folder of a known kind, and on a name that a Store artifact and a Core-owner artifact of one kind share. The `pre-commit` hook runs the suite for every commit that changes `sync/`, `.githooks/`, or `artifacts/`, and a failing test blocks the commit. The `ag tests` GitHub Actions workflow runs it for pushes to `main` and pull requests that change those folders, on Linux, macOS, and Windows, then runs a git hook from that checkout. The suite is split by test file into jobs that run at the same time: ten on Windows, which starts processes slowly, and two on macOS. Every pull request starts the workflow, and its `ag tests result` job passes when the tests pass or do not need to run. A pull request into `main` can merge only when that check passes and the branch is up to date with `main`, so two pull requests cannot merge Profile migrations with the same number unnoticed. A test checks that migration numbers start at `0001` and have no gaps or repeats. The workflow runs only in this repository. In your own store's repository its jobs are skipped, so it uses none of your Actions minutes.
+The suite builds throwaway stores with a local `origin` and a fake home directory. Stubs stand in for `npm`, `npx`, `gh`, and `powershell`, so a test never installs packages, creates repositories, or changes the user `PATH`. A layout test also reads this repository's own `artifacts/` folder. It fails on an entry that is not a `<kind>-store-me` or `<kind>-core-me` folder of a known kind, and on a name that a Store artifact and a Core-owner artifact of one kind share. A setup test runs the README's Step 1 line for the OS it runs on, with this repository's URL replaced by a local one, so a placeholder in that line fails it. The `pre-commit` hook runs the suite for every commit that changes `sync/`, `.githooks/`, or `artifacts/`, and a failing test blocks the commit. The `ag tests` GitHub Actions workflow runs it for pushes to `main` and pull requests that change those folders, on Linux, macOS, and Windows, then runs a git hook from that checkout. The suite is split by test file into jobs that run at the same time: ten on Windows, which starts processes slowly, and two on macOS. One more Linux job runs it on the minimum Node.js version, which `sync/.nvmrc` holds. Every pull request starts the workflow, and its `ag tests result` job passes when the tests pass or do not need to run. A pull request into `main` can merge only when that check passes and the branch is up to date with `main`, so two pull requests cannot merge Profile migrations with the same number unnoticed. A test checks that migration numbers start at `0001` and have no gaps or repeats. The workflow runs only in this repository. In your own store's repository its jobs are skipped, so it uses none of your Actions minutes.
 
 Domain glossary: [`CONTEXT-MAP.md`](./CONTEXT-MAP.md). Decisions: [`docs/adr/`](./docs/adr/). Docs describe the current state only (`artifacts/rules-store-me/store-docs.mdc`).
 
