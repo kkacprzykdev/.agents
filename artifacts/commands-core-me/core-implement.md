@@ -35,7 +35,7 @@ Try the argument as a PR first, and fall back to an issue, as `docs/agents/issue
 4. Run `/code-review origin/main`. Apply every finding you can confirm in the code. When neither the spec nor the code settles a finding, resolve it under Decisions during implementation. Keep each finding you reject, with its reason, for the PR description. Do one round, then rerun the tests the table requires.
 5. Run `git fetch origin` and merge `origin/main` again. When an ADR or a Profile migration this branch adds now shares its number with another one in its folder, stop and tell the user. The user renumbers by hand. Otherwise run `npm test` in `sync/` when the table requires it.
 6. Push the branch: `git push -u origin HEAD` the first time, `git push` after that.
-7. Open one PR into `main`. Write its description with `/gen-pr-desc`, include the decision log and the `### Check before/after merge` section, add a section with the review findings you rejected and why, and end it with `Closes #<issue>`. Number the rejected findings. Write each one as `**Reviewer:** <what the reviewer says is wrong>. **Not applied because:** <your reason>.`.
+7. Open one PR into `main`. Write its description with `/gen-pr-desc`, include the decision log and the `### Check before merge` section, add a section with the review findings you rejected and why, and end it with `Closes #<issue>`. Number the rejected findings. Write each one as `**Reviewer:** <what the reviewer says is wrong>. **Not applied because:** <your reason>.`.
 8. Wait for the PR's checks on the branch's latest commit:
    - Find its run with `gh run list --commit "$(git rev-parse HEAD)"`. Right after a push, the run can take a minute to appear, so look again for up to five minutes. When it still does not appear, stop and tell the user that CI is not checked.
    - When your host can wake you when the checks finish, use that and end the turn. Otherwise run `gh pr checks <PR> --watch`. After a rerun, wait for the new attempt, not the old result.
@@ -46,20 +46,20 @@ Try the argument as a PR first, and fall back to an issue, as `docs/agents/issue
    - **The change did not cause it**, for example a runner or network error, a timeout, or a test that has nothing to do with the diff and passes locally: rerun only the failed jobs with `gh run rerun <run> --failed`, and wait for the checks again.
    - **Unclear:** stop, and tell the user the failing lines and your guess at the cause.
 
-   Judge each new failure the same way. In this step, push at most two fixes and rerun at most once, counted across turns. When a check still fails after that, stop and tell the user. When a fix changes what the PR does, update the PR description with `/gen-pr-desc`, and keep its Check before/after merge section current as that section says. A fix of a test only does not.
+   Judge each new failure the same way. In this step, push at most two fixes and rerun at most once, counted across turns. When a check still fails after that, stop and tell the user. When a fix changes what the PR does, update the PR description with `/gen-pr-desc`, and keep its Check before merge section current as that section says. A fix of a test only does not.
 9. Stop. Your final message says whether every check passed, lists your fix commits when there are any, and summarizes the decision log. The user reviews and merges the PR.
 
 After `/to-tickets`, each ticket gets its own worktree and its own PR, which closes that ticket. The spec issue stays open until the user closes it after the last ticket.
 
-## Check before/after merge
+## Check before merge
 
-The PR description's `### Check before/after merge` section lists what the user checks by hand on a real machine, beyond what the tests cover. The user runs it before merging when they can, so prefer steps that work before merge, for example against throwaway repositories. Group the steps under **Before merge** and **After merge**. Put a step after merge only when it needs the merged `main`, for example after `ag update`.
+The PR description's `### Check before merge` section lists what to verify on a real machine or in a sandbox, beyond what the tests cover. The goal is to verify everything before merge. For now the user runs the steps by hand. Write each step so it works without the merged `main`, for example against throwaway repositories. When a check seems to need the merged `main`, look for a way to run it before merge. When a test or another step already covers it, leave it out and name that coverage in the decision log. Otherwise keep it as the last step, marked after merge, and say why in the decision log.
 
-- Write it from the spec, the code, and the chat. Start from the spec's Checks by hand list. A spec written before that list has a Check after merge section instead. Start from it. When the spec has no tickets, replace that section in the spec issue's body with one line that points to the PR. For a ticket, take the steps of its parent spec that this ticket's change covers, and leave the parent spec as it is.
+- Write it from the spec, the code, and the chat. Start from the spec's Checks before merge list. A spec written before that list has a Check after merge section instead. Start from it. When the spec has no tickets, replace that Check after merge section in the spec issue's body with one line that points to the PR. Leave the Checks before merge list as it is. For a ticket, take the steps of its parent spec that this ticket's change covers, and leave the parent spec as it is.
 - Keep it current. Each time the PR description changes, in step 7, after a CI fix that changes what the PR does, and in a follow-up, check every step against the final code and docs: its commands, paths, and the output it expects. Fix each step the change made wrong, and add steps for what the change added.
 - No step runs `ag` in a clone or a worktree of this store. The clone's `origin` is the real store, so `ag` would push to it. The branch's `ag` in a worktree finds the store through git's common directory, so it acts on `~/.agents`. The fake-home tests cover what such a step would show.
 - Steps may use real paths and commands, because the user runs them as written. A store path such as `~/.agents` is the same for every user, so the `/gen-pr-desc` rule against paths on the author's machine does not cover it.
-- When nothing needs a check by hand, write `None.`
+- When nothing needs verification beyond the tests, the section says `Nothing needs verification beyond the tests.`
 
 ## Follow-up
 
@@ -67,7 +67,7 @@ The PR description's `### Check before/after merge` section lists what the user 
 2. Wait for the user's first message, which describes the change. Write no summary before it.
 3. Implement only when the user asks for it. Otherwise ask a follow-up question.
 4. Resolve implementation choices under Decisions during implementation, using the user's request, the PR, and its spec. Keep a list of the docs the change needs.
-5. Run step 1 of New work. Build what the user asked for as step 3 builds a spec, then run steps 4 to 6, which push to the PR's branch. Then update the PR description with `/gen-pr-desc`, including the decision log. Keep its Check before/after merge section current as that section says. Resolve any existing `(decision needed)` findings under Decisions during implementation and remove that marker. Move a finding you then applied out of the rejected list. When the follow-up changes a decision in the spec, update the spec issue body too. Then run steps 8 and 9 of New work.
+5. Run step 1 of New work. Build what the user asked for as step 3 builds a spec, then run steps 4 to 6, which push to the PR's branch. Then update the PR description with `/gen-pr-desc`, including the decision log. Keep its Check before merge section current as that section says. Resolve any existing `(decision needed)` findings under Decisions during implementation and remove that marker. Move a finding you then applied out of the rejected list. When the follow-up changes a decision in the spec, update the spec issue body too. Then run steps 8 and 9 of New work.
 
 ## Which steps a change needs
 
