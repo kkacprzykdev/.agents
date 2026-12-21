@@ -35,7 +35,7 @@ Try the argument as a PR first, and fall back to an issue, as `docs/agents/issue
 4. Run `/code-review origin/main`. Apply every finding you can confirm in the code. When neither the spec nor the code settles a finding, resolve it under Decisions during implementation. Keep each finding you reject, with its reason, for the PR description. Do one round, then rerun the tests the table requires.
 5. Run `git fetch origin` and merge `origin/main` again. When an ADR or a Profile migration this branch adds now shares its number with another one in its folder, stop and tell the user. The user renumbers by hand. Otherwise run `npm test` in `sync/` when the table requires it.
 6. Push the branch: `git push -u origin HEAD` the first time, `git push` after that.
-7. Open one PR into `main`. Write its description with `/gen-pr-desc`, include the decision log, add a section with the review findings you rejected and why, and end it with `Closes #<issue>`. Number the rejected findings. Write each one as `**Reviewer:** <what the reviewer says is wrong>. **Not applied because:** <your reason>.`.
+7. Open one PR into `main`. Write its description with `/gen-pr-desc`, include the decision log and the `### Check before/after merge` section, add a section with the review findings you rejected and why, and end it with `Closes #<issue>`. Number the rejected findings. Write each one as `**Reviewer:** <what the reviewer says is wrong>. **Not applied because:** <your reason>.`.
 8. Wait for the PR's checks on the branch's latest commit:
    - Find its run with `gh run list --commit "$(git rev-parse HEAD)"`. Right after a push, the run can take a minute to appear, so look again for up to five minutes. When it still does not appear, stop and tell the user that CI is not checked.
    - When your host can wake you when the checks finish, use that and end the turn. Otherwise run `gh pr checks <PR> --watch`. After a rerun, wait for the new attempt, not the old result.
@@ -51,13 +51,23 @@ Try the argument as a PR first, and fall back to an issue, as `docs/agents/issue
 
 After `/to-tickets`, each ticket gets its own worktree and its own PR, which closes that ticket. The spec issue stays open until the user closes it after the last ticket.
 
+## Check before/after merge
+
+The PR description's `### Check before/after merge` section lists what the user checks by hand on a real machine, beyond what the tests cover. The user runs it before merging when they can, so prefer steps that work before merge, for example against throwaway repositories or with the branch's `ag`. Group the steps under **Before merge** and **After merge**. Put a step after merge only when it needs the merged `main`, for example after `ag update`.
+
+- Write it from the spec, the code, and the chat. When the spec has a Check after merge section, start from it. Then replace that section in the spec issue's body with one line that points to the PR.
+- Check every step against the final code and docs: its commands, paths, and the output it expects. Fix each step the change made wrong, and add steps for what the implementation or a follow-up added.
+- No step runs `ag` in a clone of this store. The clone's `origin` is the real store, so `ag` would push to it. The fake-home tests cover what such a step would show.
+- Steps may use real paths and commands, because the user runs them as written.
+- When nothing needs a check by hand, write `None. The tests cover this change.`
+
 ## Follow-up
 
 1. Stop when the PR is merged or closed, or when this worktree has uncommitted changes. When the worktree is not on the PR's branch, run `git fetch origin` and `git switch <branch>`. When that branch is checked out in another worktree, stop and name that worktree.
 2. Wait for the user's first message, which describes the change. Write no summary before it.
 3. Implement only when the user asks for it. Otherwise ask a follow-up question.
 4. Resolve implementation choices under Decisions during implementation, using the user's request, the PR, and its spec. Keep a list of the docs the change needs.
-5. Run step 1 of New work. Build what the user asked for as step 3 builds a spec, then run steps 4 to 6, which push to the PR's branch. Then update the PR description with `/gen-pr-desc`, including the decision log. Resolve any existing `(decision needed)` findings under Decisions during implementation and remove that marker. Move a finding you then applied out of the rejected list. When the follow-up changes a decision in the spec, update the spec issue body too. Then run steps 8 and 9 of New work.
+5. Run step 1 of New work. Build what the user asked for as step 3 builds a spec, then run steps 4 to 6, which push to the PR's branch. Then update the PR description with `/gen-pr-desc`, including the decision log. Update the Check before/after merge section for what the follow-up changed, and check its steps against the code again. Resolve any existing `(decision needed)` findings under Decisions during implementation and remove that marker. Move a finding you then applied out of the rejected list. When the follow-up changes a decision in the spec, update the spec issue body too. Then run steps 8 and 9 of New work.
 
 ## Which steps a change needs
 

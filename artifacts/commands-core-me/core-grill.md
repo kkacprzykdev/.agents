@@ -51,7 +51,7 @@ Add to the reviewer's brief:
 
 - The original issue with its comments, as a source.
 - Proposals by the agent presented as user decisions count as Invented.
-- The log preserves agreed details, options and their sources, planned doc changes, testing decisions, and checks after merge.
+- The log preserves agreed details, options and their sources, planned doc changes, and testing decisions.
 - Each finding cites the discussion and the log entry.
 
 Wait for it, as step 3 says.
@@ -71,10 +71,9 @@ The spec carries these sections beside the ones `/to-spec` writes:
 - **Planned doc changes:** the list from step 3.
 - **Prior art:** for each decision, its options and where each came from (the issue, the agent, or a tool), as the decision log records them.
 - **Profile impact:** "None", or the profile files the change moves and the Profile migration that moves them (ADR 0030). Prefer a change that needs no migration, for example one derived at sync time. A change that needs one ships the migration in `sync/migrations/` with its test, in the same PR.
-- **Check after merge:** what the user checks on the real machine after merging and running `ag update`. No check runs `ag` in a clone of this store: the clone's `origin` is the real store, so `ag` would push to it. The fake-home tests cover what such a check would show.
 - **Pilot findings:** what went wrong or was learned while running the steps by hand, when there is any.
 
-In every section of the spec except Check after merge, name domain concepts with glossary terms. Use a path or a code snippet only where the user explicitly chose or accepted that exact path or code during the session, and write it into the spec, because `/core-implement` reads only the issue. This replaces the "no file paths or code snippets" rule of `/to-spec` and `/to-tickets`, and their prototype exception. Name each doc, ADR, and test seam so that it can't be mistaken: by its title, its ADR number, or an agreed path. When a domain concept has no glossary term, describe it in plain words. When the design depends on it, ask the user for a term before `/to-spec`, and add the term to the planned doc changes. Check after merge may use real paths and commands, because the user runs its steps right after merging.
+In every section of the spec, name domain concepts with glossary terms. Use a path or a code snippet only where the user explicitly chose or accepted that exact path or code during the session, and write it into the spec, because `/core-implement` reads only the issue. This replaces the "no file paths or code snippets" rule of `/to-spec` and `/to-tickets`, and their prototype exception. Name each doc, ADR, and test seam so that it can't be mistaken: by its title, its ADR number, or an agreed path. When a domain concept has no glossary term, describe it in plain words. When the design depends on it, ask the user for a term before `/to-spec`, and add the term to the planned doc changes.
 
 ## 6. Review the spec
 
