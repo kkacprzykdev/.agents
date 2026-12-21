@@ -51,7 +51,7 @@ Add to the reviewer's brief:
 
 - The original issue with its comments, as a source.
 - Proposals by the agent presented as user decisions count as Invented.
-- The log preserves agreed details, options and their sources, planned doc changes, and testing decisions.
+- The log preserves agreed details, options and their sources, planned doc changes, testing decisions, and checks by hand.
 - Each finding cites the discussion and the log entry.
 
 Wait for it, as step 3 says.
@@ -67,7 +67,7 @@ Run `/to-spec` using the reviewed decision log and the conversation.
 
 The spec carries these sections beside the ones `/to-spec` writes:
 
-- **Testing Decisions:** the seams, agreed with the user. `/core-implement` takes them from the spec and does not ask again.
+- **Testing Decisions:** the seams, agreed with the user. `/core-implement` takes them from the spec and does not ask again. Add a **Checks by hand** list when the user agreed on checks on a real machine. `/core-implement` turns it into the PR's Check before/after merge section and checks each step against the code.
 - **Planned doc changes:** the list from step 3.
 - **Prior art:** for each decision, its options and where each came from (the issue, the agent, or a tool), as the decision log records them.
 - **Profile impact:** "None", or the profile files the change moves and the Profile migration that moves them (ADR 0030). Prefer a change that needs no migration, for example one derived at sync time. A change that needs one ships the migration in `sync/migrations/` with its test, in the same PR.
