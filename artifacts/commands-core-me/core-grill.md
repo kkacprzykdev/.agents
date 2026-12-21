@@ -15,7 +15,7 @@ Run `ag update`. When it refuses or stops, show its message and stop.
 
 ## 2. Read the issue
 
-Read the issue with its comments, as `~/.agents/docs/agents/issue-tracker.md` describes.
+Read the issue with its comments, as `~/.agents/docs/agents/issue-tracker.md` describes. Then mark it as taken, so other agents leave it alone. Remove `ready-for-agent` and add `in-progress`, as `~/.agents/docs/agents/triage-labels.md` describes. Leave its other labels as they are.
 
 ## 3. Grill read-only
 
