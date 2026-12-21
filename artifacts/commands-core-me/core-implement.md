@@ -26,7 +26,7 @@ Try the argument as a PR first, and fall back to an issue, as `docs/agents/issue
 ## New work
 
 1. Run `git fetch origin`, then merge `origin/main`.
-2. Read the issue with its comments. It is a spec, or a ticket of one.
+2. Read the issue with its comments. It is a spec, or a ticket of one. Mark it as taken, so other agents leave it alone: remove `ready-for-agent` and add `in-progress`, as `docs/agents/triage-labels.md` describes. For a spec, mark each issue its Supersedes line names too. For a ticket, mark its parent spec and the issues the spec supersedes, when they are not marked yet.
 3. Build the change, with the steps the table below requires:
    - Make every item in the issue's Implementation Decisions and Planned doc changes sections.
    - Run `/tdd` with the seams from the issue's Testing Decisions. They are agreed, so `/tdd` does not ask about them again.
@@ -35,7 +35,7 @@ Try the argument as a PR first, and fall back to an issue, as `docs/agents/issue
 4. Run `/code-review origin/main`. Apply every finding you can confirm in the code. When neither the spec nor the code settles a finding, resolve it under Decisions during implementation. Keep each finding you reject, with its reason, for the PR description. Do one round, then rerun the tests the table requires.
 5. Run `git fetch origin` and merge `origin/main` again. When an ADR or a Profile migration this branch adds now shares its number with another one in its folder, stop and tell the user. The user renumbers by hand. Otherwise run `npm test` in `sync/` when the table requires it.
 6. Push the branch: `git push -u origin HEAD` the first time, `git push` after that.
-7. Open one PR into `main`. Write its description with `/gen-pr-desc`, include the decision log and the `### Check before merge` section, add a section with the review findings you rejected and why, and end it with `Closes #<issue>`. Number the rejected findings. Write each one as `**Reviewer:** <what the reviewer says is wrong>. **Not applied because:** <your reason>.`.
+7. Open one PR into `main`. Write its description with `/gen-pr-desc`, include the decision log and the `### Check before merge` section, add a section with the review findings you rejected and why, and end it with `Closes #<issue>`. For a spec, add a `Closes #<n>` line for each issue its Supersedes line names. Keep these lines every time you update the description. Number the rejected findings. Write each one as `**Reviewer:** <what the reviewer says is wrong>. **Not applied because:** <your reason>.`.
 8. Wait for the PR's checks on the branch's latest commit:
    - Find its run with `gh run list --commit "$(git rev-parse HEAD)"`. Right after a push, the run can take a minute to appear, so look again for up to five minutes. When it still does not appear, stop and tell the user that CI is not checked.
    - When your host can wake you when the checks finish, use that and end the turn. Otherwise run `gh pr checks <PR> --watch`. After a rerun, wait for the new attempt, not the old result.
@@ -49,7 +49,7 @@ Try the argument as a PR first, and fall back to an issue, as `docs/agents/issue
    Judge each new failure the same way. In this step, push at most two fixes and rerun at most once, counted across turns. When a check still fails after that, stop and tell the user. When a fix changes what the PR does, update the PR description with `/gen-pr-desc`, and keep its Check before merge section current as that section says. A fix of a test only does not.
 9. Stop. Your final message says whether every CI check passed, lists your fix commits when there are any, and summarizes the decision log. The user reviews and merges the PR.
 
-After `/to-tickets`, each ticket gets its own worktree and its own PR, which closes that ticket. The spec issue stays open until the user closes it after the last ticket.
+After `/to-tickets`, each ticket gets its own worktree and its own PR, which closes that ticket. The spec issue, and each issue it supersedes, stays open until the user closes it after the last ticket.
 
 ## Check before merge
 

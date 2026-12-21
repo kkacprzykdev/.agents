@@ -67,6 +67,7 @@ Run `/to-spec` using the reviewed decision log and the conversation.
 
 The spec carries these sections beside the ones `/to-spec` writes:
 
+- **Supersedes:** a line `Supersedes #<issue>` that names the original issue. `/core-implement` marks it and closes it with the spec.
 - **Testing Decisions:** the seams, agreed with the user. `/core-implement` takes them from the spec and does not ask again. Add a **Checks before merge** list when the user agreed on checks on a real machine. `/core-implement` turns it into the PR's Check before merge section and checks each step against the code.
 - **Planned doc changes:** the list from step 3.
 - **Prior art:** for each decision, its options and where each came from (the issue, the agent, or a tool), as the decision log records them.
@@ -82,6 +83,6 @@ When `/to-spec` has published the spec, start a read-only review subagent. Give 
 - **A finding that only restates a decision the user made:** fix it in the spec issue's body, and list the fixes for the user.
 - **A finding that needs a new decision:** ask it in a last round, with the next free numbers. Then add the decisions to the decision log and to the spec issue's body.
 
-## 7. Close the original issue
+## 7. Point the original issue to the spec
 
-Offer to comment on the original issue that the spec supersedes it, with a link to the spec, and to close it. Do it only when the user agrees. Then suggest `/to-tickets`, to split the spec into tickets, or `/core-implement` with the spec.
+Offer to comment on the original issue that the spec supersedes it, with a link to the spec. Do it only when the user agrees. Leave the original issue open. The PR that implements the spec closes it, so it ends as completed. Then suggest `/to-tickets`, to split the spec into tickets, or `/core-implement` with the spec.
