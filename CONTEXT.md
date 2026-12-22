@@ -102,6 +102,28 @@ _Avoid_: Vendor skill, external artifact
 The artifacts the Active profile makes available to coding agents: the profile artifacts of its Lineage, the store artifacts, and the third-party skills. A clean profile includes no store artifacts. References and local files are not part of it.
 _Avoid_: Setup, machine setup
 
+### Setup
+
+**Setup check**:
+One named check that setup runs, with a status and, when it fails, the fix. Its status is `ok`, `fail`, or `skip`, and a `skip` names its reason. Each one is a Store check or a Profile check.
+_Avoid_: doctor, preflight, health check
+
+**Pre-check**:
+Running every Setup check that a command needs, before that command changes anything. `ag init` and `ag new` run one. It lists every failed check at once, each with its fix, and the command then changes nothing.
+_Avoid_: doctor, preflight, health check
+
+**Store check**:
+A Setup check about the computer and the store's place: git, Node.js, the GitHub CLI, the user's repository, `~/.agents`, `~/.agents-edit`, and Developer Mode on Windows.
+_Avoid_: doctor, preflight, health check
+
+**Profile check**:
+A Setup check about one profile's Global setup: the Global instructions files, and every other Blocker that its first sync would find.
+_Avoid_: doctor, preflight, health check
+
+**Setup clone**:
+The temporary clone of the Upstream store that the pasted setup line makes next to `~/.agents`, in a folder named `.agents-setup.<random>`. `ag init` runs from it, and renames it to `~/.agents` once its Pre-check passes.
+_Avoid_: bootstrap folder, staging clone
+
 ### Core changes
 
 **Core change**:

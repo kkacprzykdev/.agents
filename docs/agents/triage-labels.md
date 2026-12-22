@@ -20,3 +20,12 @@ Edit the right-hand column to match whatever vocabulary you actually use.
 - The owner's own issues skip that label. The owner sets the state when filing, or runs `/triage` on it.
 - `/to-spec` and `/to-tickets` issues are the owner's, so they keep only `ready-for-agent`.
 - The issue forms set the category: `bug` or `enhancement`. `ag issue` sets it only for someone with push access. Otherwise triage sets it.
+
+## Work in progress
+
+- `ready-for-agent` means an agent may take the issue. `in-progress` means it is already taken. Other agents leave an `in-progress` issue alone unless the user names it.
+- `/core-grill` sets `in-progress` on the issue it grills, and removes `ready-for-agent`. The issue keeps `in-progress` after grilling, because its spec carries the work on. The new spec gets `ready-for-agent`.
+- `/core-implement` sets `in-progress` when it starts on a spec or a ticket, and removes `ready-for-agent`. It also marks each issue the spec supersedes, and for a ticket, the parent spec.
+- The PR's `Closes` lines close these issues when it merges. For tickets, the user closes the spec and the issues it supersedes after the last ticket.
+- When a PR is closed without merging, the user removes `in-progress` from its issues and puts `ready-for-agent` back on the spec or ticket.
+- When grilling stops without a spec, the user removes `in-progress` from the issue.
