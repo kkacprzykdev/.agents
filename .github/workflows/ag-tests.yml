@@ -10,7 +10,7 @@ on:
 
 permissions:
   contents: read
-  # The changes job looks up the last run that passed.
+  # The changes job looks up the last run that passed, and the result job looks up each test job.
   actions: read
 
 jobs:
@@ -112,8 +112,25 @@ jobs:
     if: always() && github.repository == 'kkacprzykdev/.agents'
     runs-on: ubuntu-latest
     steps:
-      - run: |
-          if [ "${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}" = true ]; then
-            echo "The ag tests failed or were cancelled."
+      - name: Check the test jobs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          CHANGES: ${{ needs.changes.result }}
+          FULL: ${{ needs.changes.outputs.run }}
+          TEST: ${{ needs.test.result }}
+        run: |
+          echo "changes: $CHANGES. Full tests: $FULL. test: $TEST."
+          if [ "$CHANGES" = success ] && [ "$FULL" = false ]; then
+            exit 0
+          fi
+          # needs.test.result does not show a job that GitHub cancelled because it found no machine for it.
+          # So this reads the result of each test job, and only success passes.
+          jobs=$(gh api "repos/$REPO/actions/runs/$RUN_ID/jobs?per_page=100" \
+            --jq '.jobs[] | select(.name | startswith("test (")) | "\(.conclusion) \(.name)"')
+          echo "$jobs"
+          if [ "$CHANGES" != success ] || [ "$TEST" != success ] || grep -qv '^success ' <<< "$jobs"; then
+            echo "Not every ag test job passed."
             exit 1
           fi
