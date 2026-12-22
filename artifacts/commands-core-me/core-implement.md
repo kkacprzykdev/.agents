@@ -39,7 +39,7 @@ Try the argument as a PR first, and fall back to an issue, as `docs/agents/issue
 8. Wait for the PR's checks on the branch's latest commit:
    - Find its run with `gh run list --commit "$(git rev-parse HEAD)"`. Right after a push, the run can take a minute to appear, so look again for up to five minutes. When it still does not appear, stop and tell the user that CI is not checked.
    - When your host can wake you when the checks finish, use that and end the turn. Otherwise run `gh pr checks <PR> --watch`. After a rerun, wait for the new attempt, not the old result.
-   - The checks pass when `ag tests result` succeeds. Its test jobs are skipped on purpose when the change touches only docs. Stop and tell the user about any other skipped or cancelled check.
+   - The checks pass when `ag tests result` succeeds. Its test jobs are skipped on purpose when only text, such as docs and artifacts, changed since the branch's last run that passed. Stop and tell the user about any other skipped or cancelled check.
 
    When a check fails, read its log with `gh run view <run> --log-failed`:
    - **The change caused it**, for example an assertion or an error in code this branch touched: fix it, rerun the tests the table requires, and commit. Review only the fix with `/code-review <the commit before the fix>`. Apply the findings you can confirm, rerun the tests, and commit them. Then push, and wait for the checks again.

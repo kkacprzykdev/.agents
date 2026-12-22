@@ -1,16 +1,17 @@
 name: ag tests
 
 on:
+  # Every push to main and every pull request starts the workflow, so `main` can require the `ag tests result` check.
+  # The `changes` job decides whether the full tests run.
   push:
     branches: [main]
-    paths: ["sync/**", ".githooks/**", "artifacts/**", ".gitattributes", ".github/workflows/**"]
-  # Every pull request starts the workflow, so `main` can require the `ag tests result` check. The `changes` job decides whether the tests run.
   pull_request:
   workflow_dispatch:
 
 permissions:
   contents: read
-  pull-requests: read
+  # The changes job looks up the last run that passed.
+  actions: read
 
 jobs:
   changes:
@@ -20,17 +21,46 @@ jobs:
     outputs:
       run: ${{ steps.paths.outputs.run }}
     steps:
+      - uses: actions/checkout@v5
+        with:
+          # The full history, so git can compare with the last commit that passed.
+          fetch-depth: 0
       - id: paths
         env:
           GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
-          # The push paths above already filter pushes to main. Keep this pattern in sync with them.
+          # True when a file the full tests need differs between two commits, or when git cannot compare them.
+          # artifacts/ and README.md are not in the list, because the last step runs the tests that read them.
+          needs_tests() {
+            files=$(git -c core.quotePath=false diff --name-only --no-renames "$1" "$2") || return 0
+            grep -vE '^sync/[^/]+\.md$' <<< "$files" | grep -qE '^(sync/|\.githooks/|\.gitattributes$|\.github/workflows/)'
+          }
+
+          # Only the changes since the last passed run count, so a text-only push to a pull request
+          # that also has code does not run the full tests again.
+          passed=$(gh run list --workflow ag-tests.yml --branch "$BRANCH" --event "$EVENT" --status success --limit 1 --json headSha --jq '.[0].headSha // empty') || passed=""
+
           run=true
-          if [ "${{ github.event_name }}" = pull_request ]; then
-            files=$(gh pr diff ${{ github.event.pull_request.number }} --name-only --repo "${{ github.repository }}")
-            grep -qE '^(sync/|\.githooks/|artifacts/|\.gitattributes$|\.github/workflows/)' <<< "$files" || run=false
+          if [ "$EVENT" = workflow_dispatch ]; then
+            : # A run started by hand always runs the full tests.
+          elif ! needs_tests "$passed" "$HEAD_SHA"; then
+            run=false
+          # On a pull request, HEAD is its merge into main, so HEAD^1 is main.
+          elif [ "$EVENT" = pull_request ] && ! needs_tests HEAD^1 HEAD; then
+            run=false
           fi
+          echo "Last passed commit: ${passed:-none}. Full tests: $run."
           echo "run=$run" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-node@v5
+        if: steps.paths.outputs.run == 'false'
+        with:
+          node-version: lts/*
+      - name: Run the tests that read artifacts/ and README.md
+        if: steps.paths.outputs.run == 'false'
+        run: node --test sync/test/layout.test.mjs sync/test/readme.test.mjs
 
   test:
     needs: changes
