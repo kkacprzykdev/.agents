@@ -5,7 +5,7 @@ The skills speak in terms of five canonical triage roles. This file maps those r
 | Label in mattpocock/skills | Label in our tracker | Meaning                                  |
 | -------------------------- | -------------------- | ---------------------------------------- |
 | `needs-triage`             | `needs-triage`       | Maintainer needs to evaluate this issue  |
-| `needs-info`               | `needs-info`         | Waiting on reporter for more information |
+| `needs-info`               | `needs-info`         | Details are missing: the reporter owes an answer, or the draft is not written out yet |
 | `ready-for-agent`          | `ready-for-agent`    | Fully specified, ready for an AFK agent  |
 | `ready-for-human`          | `ready-for-human`    | Requires human implementation            |
 | `wontfix`                  | `wontfix`            | Will not be actioned                     |
@@ -20,6 +20,15 @@ Edit the right-hand column to match whatever vocabulary you actually use.
 - The owner's own issues skip that label. The owner sets the state when filing, or runs `/triage` on it.
 - `/to-spec` and `/to-tickets` issues are the owner's, so they keep only `ready-for-agent`.
 - The issue forms set the category: `bug` or `enhancement`. `ag issue` sets it only for someone with push access. Otherwise triage sets it.
+
+## Backlog
+
+The backlog is the open GitHub issues. Every idea worth keeping is an issue, filed with `ag issue`.
+
+- An idea whose details are not written yet gets `needs-info`. A few lines under the form's headings are enough.
+- An idea that is recorded for later gets `deferred`. It stays open. Remove the label when the idea is planned.
+- An idea that is dropped is not filed, or its issue is closed as not planned.
+- `ag issue` sets only the category label. Add `needs-info` or `deferred` with `gh issue edit <number> --add-label <label>`.
 
 ## Work in progress
 

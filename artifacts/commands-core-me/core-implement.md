@@ -77,4 +77,4 @@ Look up the files in `git diff --name-only origin/main...HEAD`. The highest matc
 |---|---|---|---|
 | `sync/` (except `sync/CONTEXT.md`), `.githooks/`, `.gitattributes`, `.gitignore`, `.github/`, and any path not in the other rows | yes | yes | yes |
 | `artifacts/`: any change, including new, renamed, or removed entries | only when the layout test needs a new case | yes | yes |
-| Docs only: `README.md`, `docs/` (ADRs included), `CONTEXT.md`, `CONTEXT-MAP.md`, `sync/CONTEXT.md`, `next.md`, `LICENSE` | no | no | no |
+| Docs only: `README.md`, `docs/` (ADRs included), `CONTEXT.md`, `CONTEXT-MAP.md`, `sync/CONTEXT.md`, `LICENSE` | no | no | no |
