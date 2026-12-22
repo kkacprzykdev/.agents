@@ -5,8 +5,8 @@
 # - In a store that owns its Core, Core is edited on main. Rejects a commit on a profile branch that stages
 #   a Core file. A branch is a profile branch when it has its own profiles/<branch>/profile.yaml, so the
 #   branch of a Core change worktree passes.
-# Then runs the ag tests when a commit changes the ag tool, the git hooks, or artifacts/, which the layout test checks.
-# A failing test blocks the commit.
+# Then runs the ag tests when a commit changes the ag tool or the git hooks. For a change to only artifacts/ or
+# README.md, it runs just the two tests that read them. A failing test blocks the commit.
 
 if ! git rev-parse -q --verify MERGE_HEAD >/dev/null; then
   # The full ref, because --short gives heads/<branch> when a tag has the branch's name.
@@ -35,13 +35,21 @@ if ! git rev-parse -q --verify MERGE_HEAD >/dev/null; then
   fi
 fi
 
-git diff --cached --name-only | grep -qE '^(sync/|\.githooks/|artifacts/)' || exit 0
-
 root=$(git rev-parse --show-toplevel)
 [ -d "$root/sync/test" ] || exit 0
 
+staged=$(git -c core.quotePath=false diff --cached --name-only --no-renames)
+# The changes job in .github/workflows/ag-tests.yml treats the Markdown files directly in sync/ as text too.
+if printf '%s\n' "$staged" | grep -vE '^sync/[^/]+\.md$' | grep -qE '^(sync/|\.githooks/)'; then
+  set -- "$root"/sync/test/*.test.mjs
+elif printf '%s\n' "$staged" | grep -qE '^(artifacts/|README\.md$)'; then
+  set -- "$root/sync/test/layout.test.mjs" "$root/sync/test/readme.test.mjs"
+else
+  exit 0
+fi
+
 echo "pre-commit: running ag tests" >&2
-if ! node --test "$root"/sync/test/*.test.mjs >&2; then
+if ! node --test "$@" >&2; then
   echo "pre-commit: ag tests failed, commit rejected." >&2
   exit 1
 fi
